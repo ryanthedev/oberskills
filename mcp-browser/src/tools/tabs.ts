@@ -8,10 +8,10 @@
  * select/close require a tab_id; a missing id is a validation error, not a throw.
  */
 import { z } from "zod";
-import { BrowserError, isBrowserError } from "../core/errors.ts";
+import { isBrowserError } from "../core/errors.ts";
 import type { TabInfo } from "../core/browser-port.ts";
 import { getPort } from "../core/session.ts";
-import { errFromBrowserError, err, ok, type ToolModule, type ToolResult } from "../lib/tool.ts";
+import { ensureAlive, errFromBrowserError, err, ok, type ToolModule, type ToolResult } from "../lib/tool.ts";
 import { TabsInputSchema, type TabInfoOut } from "../types.ts";
 
 export const name = "browser_tabs";
@@ -30,23 +30,12 @@ function toOut(t: TabInfo): TabInfoOut {
   return { tab_id: t.tabId, url: t.url, title: t.title, active: t.active };
 }
 
-const connectionLost = new BrowserError(
-  "connection_lost",
-  "the browser connection is no longer alive",
-  "reconnect with browser_connect before retrying tab operations",
-);
-
 export async function handler(args: Input): Promise<ToolResult> {
   const port = getPort();
 
   // Liveness barricade — do not proceed against a dead connection.
-  let alive: boolean;
-  try {
-    alive = await port.isAlive();
-  } catch {
-    alive = false;
-  }
-  if (!alive) return errFromBrowserError(connectionLost);
+  const dead = await ensureAlive(port);
+  if (dead) return dead;
 
   try {
     switch (args.action) {
