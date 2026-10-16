@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { z } from "zod";
-import { setHarPort, setPort } from "./core/session.ts";
+import { getPort, setHarPort, setPort } from "./core/session.ts";
+import { DEFAULT_IDLE_MINUTES, IDLE_ENV, IdleReaper, idleMsFromEnv, installShutdown } from "./lib/lifecycle.ts";
 import { log } from "./lib/log.ts";
 import { friendlyMessage, type ToolModule, type ToolResult } from "./lib/tool.ts";
 import * as connect from "./tools/connect.ts";
@@ -84,7 +85,9 @@ Storage / emulation / capture: browser_storage, browser_storage_state_save, brow
   browser_screencast_start, browser_screencast_stop, browser_upload, browser_download.
 
 All tools return a structured {code,message,suggestion} error (never a thrown exception) on bad input or a lost
-connection; the connection is held across calls for the life of the server process.`;
+connection. The connection is held across calls, but a launched Chrome is closed when the server exits or after
+${DEFAULT_IDLE_MINUTES} min with no browser tool calls (${IDLE_ENV}; 0 disables) — on browser_idle_closed, call
+browser_connect again. An attached Chrome is never closed, only detached.`;
 
 /**
  * Server version comes from the plugin manifest (single version source of truth).
@@ -216,15 +219,30 @@ export async function startServer(): Promise<void> {
     { instructions: INSTRUCTIONS },
   );
 
+  // Close a launched Chrome nobody is using; release it when the client goes away.
+  const idleMs = idleMsFromEnv();
+  const reaper = new IdleReaper(getPort, idleMs, (ms) =>
+    log(`closed the launched Chrome after ${Math.round(ms / 1000)}s idle`),
+  );
+  installShutdown({
+    port: getPort,
+    stdin: process.stdin,
+    signals: process,
+    exit: (code) => process.exit(code),
+    log: (msg) => log(msg),
+  });
+
   for (const tool of TOOLS) {
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: tool.inputShape },
-      buildErrorBoundaryHandler(tool.name, tool.invoke),
+      buildErrorBoundaryHandler(tool.name, (args) => reaper.track(() => tool.invoke(args))),
     );
   }
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  log(`mcp-browser ${readVersion()} connected (${TOOLS.length} tools)`);
+  log(
+    `mcp-browser ${readVersion()} connected (${TOOLS.length} tools; idle close ${idleMs > 0 ? `${idleMs / 60_000} min` : "off"})`,
+  );
 }

@@ -8,7 +8,7 @@ Tools for connecting, tab management, snapshot-based interaction, navigation, an
 
 | Tool | What it does |
 |---|---|
-| `browser_connect` | Establishes the persistent connection. `mode=launch` spawns (or reuses) a Chrome via `executable_path` or `channel` (`headless` defaults to `true`; pass `false` to watch it); `mode=attach` connects via exactly one of `browser_url` or `ws_endpoint`. Call this first. |
+| `browser_connect` | Establishes the persistent connection. `mode=launch` spawns (or reuses) a Chrome via `executable_path` or `channel` (`headless` defaults to `true`; pass `false` to watch it); `mode=attach` connects via exactly one of `browser_url` or `ws_endpoint`. Call this first. Connecting again releases the previous browser. A launched Chrome closes on server exit or after 10 idle minutes (`BROWSER_MCP_IDLE_MINUTES`, `0` disables), after which tools return `browser_idle_closed` until you connect again; an attached Chrome is only ever detached. |
 | `browser_tabs` | `action=list` returns all tabs with their `tab_id`; `action=new` opens a tab (optional `url`); `action=select` and `action=close` take the `tab_id` of the tab to activate or close. |
 
 ---

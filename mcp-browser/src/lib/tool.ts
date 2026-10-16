@@ -64,6 +64,7 @@ export function friendlyMessage(e: unknown): string {
  * Keeps the liveness check in ONE place instead of copied into every tool.
  */
 import type { BrowserPort } from "../core/browser-port.ts";
+import { idleClosedError } from "./lifecycle.ts";
 
 const connectionLost = new BrowserError(
   "connection_lost",
@@ -78,7 +79,10 @@ export async function ensureAlive(port: BrowserPort): Promise<ToolResult | null>
   } catch {
     alive = false;
   }
-  return alive ? null : errFromBrowserError(connectionLost);
+  if (alive) return null;
+  // Name the idle reaper as the cause when it closed the browser, so the agent
+  // knows to relaunch rather than suspect a crash.
+  return errFromBrowserError(idleClosedError() ?? connectionLost);
 }
 
 /**

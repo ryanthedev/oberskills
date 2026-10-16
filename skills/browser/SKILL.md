@@ -39,8 +39,14 @@ state are always files, however small.
 ## Prerequisites
 
 Call `browser_connect` before any other tool. Mode `launch` spawns (or reuses)
-a Chrome process; mode `attach` connects to a running Chrome via `browser_url`
-or `ws_endpoint`.
+a Chrome process, headless unless `headless=false`; mode `attach` connects to a
+running Chrome via `browser_url` or `ws_endpoint`.
+
+A launched Chrome closes when the server exits, or after 10 minutes with no
+browser tool call (`BROWSER_MCP_IDLE_MINUTES`; `0` disables). The next tool
+then returns `browser_idle_closed`: call `browser_connect` again and
+re-navigate, since tabs, cookies, and refs are gone. An attached Chrome is
+never closed, only detached.
 
 ## Primary loop: snapshot → ref → act
 

@@ -95,6 +95,12 @@ export class FakePort implements BrowserPort {
     this.activeId = null;
   }
 
+  async closeIfLaunched(): Promise<boolean> {
+    if (!this.connected || this.lastConnect?.mode !== "launch") return false;
+    await this.disconnect();
+    return true;
+  }
+
   async isAlive(): Promise<boolean> {
     return this.connected && this.alive;
   }

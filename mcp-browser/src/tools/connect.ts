@@ -16,16 +16,21 @@ import { z } from "zod";
 import { BrowserError, isBrowserError } from "../core/errors.ts";
 import type { ConnectOptions } from "../core/browser-port.ts";
 import { getPort } from "../core/session.ts";
+import { clearIdleClosed, DEFAULT_IDLE_MINUTES, IDLE_ENV } from "../lib/lifecycle.ts";
 import { errFromBrowserError, ok, type ToolModule, type ToolResult } from "../lib/tool.ts";
 import { ConnectInputSchema, type ConnectionInfoOut } from "../types.ts";
 
 export const name = "browser_connect";
 export const title = "Connect to a browser (launch-own or attach-to-running)";
 export const description =
-  "Establishes the persistent browser connection used by every other browser tool. mode=launch spawns (or " +
-  "reuses) a Chrome we own via executable_path or channel; mode=attach connects to a running Chrome via " +
-  "exactly one of browser_url (http DevTools discovery) or ws_endpoint. Validates targets at the barricade and " +
-  "returns a structured {code,message,suggestion} error (never throws) on bad input or a lost connection.";
+  "Establishes the browser connection used by every other browser tool. mode=launch spawns (or reuses) a " +
+  "headless-by-default Chrome we own via executable_path or channel; mode=attach connects to a running Chrome via " +
+  "exactly one of browser_url (http DevTools discovery) or ws_endpoint. Connecting again releases the previous " +
+  "browser first. A launched Chrome is closed when the server exits or after " +
+  `${DEFAULT_IDLE_MINUTES} min with no browser tool calls (${IDLE_ENV}; 0 disables) — the next tool then returns ` +
+  "browser_idle_closed and you call browser_connect again; an attached Chrome is never closed, only detached. " +
+  "Validates targets at the barricade and returns a structured {code,message,suggestion} error (never throws) on " +
+  "bad input or a lost connection.";
 
 export const inputShape = ConnectInputSchema;
 
@@ -104,6 +109,7 @@ export async function handler(args: Input): Promise<ToolResult> {
 
   try {
     const info = await getPort().connect(opts);
+    clearIdleClosed();
     const out: ConnectionInfoOut = {
       mode: info.mode,
       ws_endpoint: info.wsEndpoint,

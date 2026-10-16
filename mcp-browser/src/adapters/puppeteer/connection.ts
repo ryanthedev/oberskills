@@ -6,7 +6,9 @@
  * with zero changes to core or tools (the substrate-risk fallback).
  *
  * Adapter-internal policy (hidden behind the 8-method port):
- *  - launch-own reuse: connect(launch) while a managed live browser exists reuses it.
+ *  - launch-own reuse: connect(launch) while a live browser WE launched exists reuses it.
+ *  - no orphans: any other connect first releases the current browser (closes a
+ *    launched one, detaches from an attached one) before replacing it.
  *  - liveness: isAlive() reflects puppeteer's connection state.
  *  - active-tab: closing the active tab promotes the first remaining page; the
  *    last tab leaving clears active (activePageHandle then throws no_active_tab).
@@ -18,6 +20,8 @@
 import puppeteer, {
   type Browser,
   type ChromeReleaseChannel,
+  type ConnectOptions as PuppeteerConnectOptions,
+  type LaunchOptions,
   type Page,
   type PuppeteerLifeCycleEvent,
 } from "puppeteer-core";
@@ -94,7 +98,15 @@ function toChannel(value: string | undefined): ChromeReleaseChannel | undefined 
   return CHANNELS.find((c) => c === value);
 }
 
+/** The two puppeteer entry points the manager uses — injectable so unit tests run without Chrome. */
+export type PuppeteerDriver = {
+  launch(opts: LaunchOptions): Promise<Browser>;
+  connect(opts: PuppeteerConnectOptions): Promise<Browser>;
+};
+
 export class PuppeteerConnectionManager implements BrowserPort {
+  constructor(private readonly driver: PuppeteerDriver = puppeteer) {}
+
   private browser: Browser | null = null;
   /** True only when we spawned the browser (so we close it on disconnect). */
   private owned = false;
@@ -109,18 +121,22 @@ export class PuppeteerConnectionManager implements BrowserPort {
   private idSeq = 0;
 
   async connect(opts: ConnectOptions): Promise<ConnectionInfo> {
-    if (opts.mode === "launch" && this.browser !== null && this.browser.connected) {
-      // Reuse the already-running managed Chrome rather than spawning a second.
+    if (opts.mode === "launch" && this.owned && this.browser !== null && this.browser.connected) {
+      // Reuse the already-running Chrome we launched rather than spawning a second.
       const tabs = await this.collectTabs();
       this.ensureActive(tabs);
       return { mode: "launch", wsEndpoint: this.browser.wsEndpoint(), reused: true, tabCount: tabs.length };
     }
 
+    // Release whatever we hold before replacing it. Without this, attach-after-
+    // launch or a relaunch after a dropped CDP socket orphaned the launched Chrome.
+    await this.disconnect();
+
     try {
       if (opts.mode === "launch") {
         const executablePath = opts.executablePath ?? ENV_EXECUTABLE;
         const channel = toChannel(opts.channel ?? ENV_CHANNEL);
-        this.browser = await puppeteer.launch({
+        this.browser = await this.driver.launch({
           headless: opts.headless ?? true,
           ...(executablePath ? { executablePath } : {}),
           ...(channel && !executablePath ? { channel } : {}),
@@ -136,7 +152,7 @@ export class PuppeteerConnectionManager implements BrowserPort {
         });
         this.owned = true;
       } else {
-        this.browser = await puppeteer.connect({
+        this.browser = await this.driver.connect({
           ...(opts.browserURL ? { browserURL: opts.browserURL } : {}),
           ...(opts.wsEndpoint ? { browserWSEndpoint: opts.wsEndpoint } : {}),
         });
@@ -156,6 +172,17 @@ export class PuppeteerConnectionManager implements BrowserPort {
     return { mode: opts.mode, wsEndpoint: this.browser.wsEndpoint(), reused: false, tabCount: tabs.length };
   }
 
+  async closeIfLaunched(): Promise<boolean> {
+    if (this.browser === null || !this.owned) return false;
+    await this.disconnect();
+    return true;
+  }
+
+  /**
+   * Close a launched browser or detach from an attached one, then reset state.
+   * Best-effort and never throws: a launched Chrome whose graceful close fails is
+   * killed via its process handle so it cannot linger.
+   */
   async disconnect(): Promise<void> {
     // P4 teardown: disarm interception + listeners so nothing leaks into a later
     // session (DW-4.4). Best-effort — the page may already be gone.
@@ -168,9 +195,12 @@ export class PuppeteerConnectionManager implements BrowserPort {
     this.networkPage = null;
     this.trace = null;
     if (this.browser === null) return;
+    const browser = this.browser;
     try {
-      if (this.owned) await this.browser.close();
-      else await this.browser.disconnect();
+      if (this.owned) await closeLaunched(browser);
+      else await browser.disconnect();
+    } catch {
+      // Already gone — nothing left to release.
     } finally {
       this.browser = null;
       this.owned = false;
@@ -829,6 +859,15 @@ export class PuppeteerConnectionManager implements BrowserPort {
       if (this.pageId(page) === tabId) return page;
     }
     throw new BrowserError("unknown_tab", `no tab with id ${tabId}`, "call browser_tabs action=list to see current ids");
+  }
+}
+
+/** Close a Chrome we launched; if the graceful close fails, kill the process. */
+async function closeLaunched(browser: Browser): Promise<void> {
+  try {
+    await browser.close();
+  } catch {
+    browser.process()?.kill("SIGKILL");
   }
 }
 

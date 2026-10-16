@@ -12,6 +12,7 @@ export type BrowserErrorCode =
   | "invalid_browser_url" // browserURL not a well-formed http(s) URL
   | "invalid_ws_endpoint" // wsEndpoint not a well-formed ws(s) URL
   | "connection_lost" // liveness probe failed mid-session
+  | "browser_idle_closed" // the launched Chrome was closed by the idle timeout
   | "no_active_tab" // no tab is currently active (e.g. last tab closed)
   | "unknown_tab" // tabId not in the live tab set
   | "launch_failed" // adapter could not launch Chrome

@@ -133,7 +133,14 @@ export type ScrollOpts = {
 
 export interface BrowserPort {
   connect(opts: ConnectOptions): Promise<ConnectionInfo>;
+  /** Close a launched Chrome, or detach from an attached one (never closes a browser we did not launch). */
   disconnect(): Promise<void>;
+  /**
+   * Close the browser only if this port launched it; an attached browser (the
+   * user's own Chrome) is left untouched. Returns true when a browser was closed.
+   * Used by the idle reaper.
+   */
+  closeIfLaunched(): Promise<boolean>;
   isAlive(): Promise<boolean>;
   listTabs(): Promise<TabInfo[]>;
   newTab(url?: string): Promise<TabInfo>;

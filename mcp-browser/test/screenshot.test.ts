@@ -57,6 +57,9 @@ class CapturePort implements BrowserPort {
     return { mode: o.mode, wsEndpoint: "ws://fake", reused: false, tabCount: 1 };
   }
   async disconnect(): Promise<void> {}
+  async closeIfLaunched(): Promise<boolean> {
+    return false;
+  }
   async isAlive(): Promise<boolean> {
     return true;
   }
