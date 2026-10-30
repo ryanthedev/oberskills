@@ -116,7 +116,7 @@ MCP dependencies are installed in the plugin directory Codex launches. Browser M
 
 ## Version
 
-**3.0.0** — `plugin.json` is the source of truth.
+**3.0.1** — `plugin.json` is the source of truth.
 
 ---
 

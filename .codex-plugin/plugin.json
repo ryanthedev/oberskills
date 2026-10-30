@@ -1,6 +1,6 @@
 {
   "name": "oberskills",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Discipline plugins for Codex: prompt engineering, skill authoring, writing, research, and browser control",
   "author": {
     "name": "r"
