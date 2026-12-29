@@ -15,8 +15,7 @@ async function main(): Promise<void> {
     registrar = await import("./register.ts");
   } catch (e) {
     console.error(
-      "[skill-eval] dependencies not installed yet. Claude Code: run /reload-plugins after the SessionStart hook completes. " +
-        "Codex/local: start through scripts/start-skill-eval-mcp.sh to auto-install, or run `bun install` in the plugin's mcp/ directory. Underlying error: " +
+      "[skill-eval] dependencies not installed yet. Start through scripts/start-skill-eval-mcp.sh to auto-install, or run `bun install` in the plugin's mcp/ directory. Underlying error: " +
         (e instanceof Error ? e.message : String(e)),
     );
     process.exit(1);

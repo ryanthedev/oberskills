@@ -36,14 +36,21 @@ describe("Codex plugin manifest", () => {
     const mcp = readJson(".mcp.json");
     expect(Object.keys(mcp)).toEqual(["mcpServers"]);
 
-    const servers = mcp.mcpServers as Record<string, { command?: string; args?: string[] }>;
-    expect(Object.keys(servers).sort()).toEqual(["mcp-browser", "skill-eval"]);
-    for (const [name, server] of Object.entries(servers)) {
-      expect(server.command).toBe("bash");
-      expect(server.args).toHaveLength(1);
-      expect(server.args?.[0]).toMatch(/^\.\/scripts\/start-.*-mcp\.sh$/);
-      expect(server.args?.[0]).toContain(name === "skill-eval" ? "skill-eval" : "browser");
-    }
+    expect(mcp.mcpServers).toEqual({
+      "mcp-browser": { command: "bash", args: ["./scripts/start-browser-mcp.sh"] },
+    });
+  });
+
+  test("Claude starts and installs only the browser", () => {
+    const manifest = readJson(".claude-plugin/plugin.json");
+    expect(manifest.mcpServers).toEqual({
+      "mcp-browser": { command: "bun", args: ["run", "${CLAUDE_PLUGIN_ROOT}/mcp-browser/src/server.ts"] },
+    });
+    expect(manifest.hooks).toEqual({
+      SessionStart: [{ hooks: [{ type: "command", command: expect.stringContaining("/mcp-browser/package.json") }] }],
+    });
+    expect(JSON.stringify(manifest.hooks)).toContain("/mcp-browser/node_modules");
+    expect(JSON.stringify(manifest.hooks)).not.toMatch(/skill-eval|\/mcp\//);
   });
 
   test("repo checkout does not ship an invalid repo-local marketplace", () => {

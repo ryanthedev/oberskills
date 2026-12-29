@@ -21,7 +21,7 @@ export const description =
   "explicitly named configurations (candidate minus baseline — never whichever two configs happened to " +
   "come first). Also evaluates the shipping gates in code: pressure_adherence (every pressure-eval " +
   "candidate-config run COMPLIANT — the '100% workflow adherence under 3+ pressure factors' criterion) " +
-  "and skill_lift (candidate pass_rate mean above baseline). Writes benchmark.json and benchmark.md into " +
+  "and skill_lift (higher candidate mean, null with null delta for incomplete or unmatched grades). Writes benchmark.json and benchmark.md into " +
   "the iteration dir. Run after run_eval has covered every eval; dispatch a fresh-context analyzer over " +
   "benchmark.json for pattern findings.";
 
@@ -154,8 +154,15 @@ export async function handler(args: Input): Promise<ToolResult> {
   // Numeric delta between NAMED configs.
   const baseline = runSummary[args.baseline_config];
   const candidate = runSummary[args.candidate_config];
+  // Match by actual run slot, even for legacy workspaces without metadata.
+  const slots = (config: string) => (byConfig.get(config) ?? [])
+    .map((run) => JSON.stringify([run.eval_id, run.run_number])).sort();
+  const left = slots(args.baseline_config);
+  const right = slots(args.candidate_config);
+  const complete = notes.length === 0 && left.length > 0 && left.length === right.length &&
+    left.every((slot, index) => slot === right[index]);
   const deltaBlock =
-    baseline && candidate
+    complete && baseline && candidate
       ? {
           baseline: args.baseline_config,
           candidate: args.candidate_config,
@@ -167,14 +174,14 @@ export async function handler(args: Input): Promise<ToolResult> {
       : null;
   if (!deltaBlock) {
     notes.push(
-      `delta not computed: need both "${args.baseline_config}" and "${args.candidate_config}" configs (found: ${[...byConfig.keys()].join(", ")})`,
+      `Incomplete comparison, delta not computed: need readable grades for matching runs of both "${args.baseline_config}" and "${args.candidate_config}" configs (found: ${[...byConfig.keys()].join(", ")})`,
     );
   }
 
   // Gates (code-computed).
   const pressureRuns = runs.filter((r) => r.configuration === args.candidate_config && r.pressure_verdict !== null);
   const pressureAdherence = pressureRuns.length === 0 ? null : pressureRuns.every((r) => r.pressure_verdict === "COMPLIANT");
-  const skillLift = baseline && candidate ? candidate.pass_rate.mean > baseline.pass_rate.mean : null;
+  const skillLift = deltaBlock ? deltaBlock.pass_rate > 0 : null;
 
   const runsPerConfig = Math.max(0, ...[...byConfig.values()].map((l) => l.length));
   const benchmark: Benchmark = {

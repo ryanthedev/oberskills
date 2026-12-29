@@ -1,7 +1,7 @@
 /**
  * MCP server construction: registers the 7 tools on an McpServer and connects
  * the stdio transport. Imported dynamically by server.ts so a missing
- * node_modules (SessionStart install hook hasn't completed yet) produces a
+ * node_modules produces a
  * clear startup error instead of a cryptic module-resolution stack.
  */
 import { readFileSync } from "node:fs";
@@ -30,11 +30,11 @@ Tools and when to use them:
 - optimize_description: iterative description tuning with a 60/40 train/holdout split, ONE
   iteration per call (action start/continue, state persisted in the workspace); selects best
   by held-out score. Use when test_triggers shows failures.
-- run_eval: execute one eval (with_skill vs without_skill, N runs each) in isolated sessions;
+- run_eval: execute one eval (without_skill alone needs no skill_path) in isolated sessions;
   captures transcript/timing/metrics and auto-grades each run. The grader is a separate
   fresh-context model; pass verdicts are computed in code, not by the model under test.
 - grade_run: re-grade an existing run directory (after editing assertions).
-- aggregate_benchmark: compute mean/stddev/min/max and named-config deltas across graded runs;
+- aggregate_benchmark: compute mean/stddev/min/max and named-config deltas (incomplete grades yield null delta and skill_lift);
   writes benchmark.json + benchmark.md.
 - compare_outputs: blind A/B judgment of two output dirs when no ground truth exists.
 
@@ -105,7 +105,7 @@ const TOOLS: RegisteredTool[] = [
   defineTool(compareOutputs),
 ];
 
-export async function startServer(): Promise<void> {
+export function createServer(): McpServer {
   const server = new McpServer(
     { name: "skill-eval", version: readVersion() },
     { instructions: INSTRUCTIONS },
@@ -131,6 +131,11 @@ export async function startServer(): Promise<void> {
     );
   }
 
+  return server;
+}
+
+export async function startServer(): Promise<void> {
+  const server = createServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   log(`skill-eval ${readVersion()} connected (7 tools)`);

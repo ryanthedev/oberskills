@@ -2,8 +2,8 @@
  * run_eval — execute one eval (with/without skill) in isolated headless
  * sessions and auto-grade each run.
  *
- * Both configurations are spawned in the same call through one bounded pool —
- * the same-turn-baseline rule is structurally guaranteed, not instructed.
+ * All requested configurations run in one bounded pool. A baseline can run
+ * before a skill directory exists.
  * Pressure prompts are composed deterministically from data/pressure-blocks.json
  * (>= 3 blocks enforced in code).
  */
@@ -36,7 +36,7 @@ import {
 export const name = "run_eval";
 export const title = "Run one eval (with/without skill) and grade it";
 export const description =
-  "Executes a single eval from an evals.json file against a skill: spawns isolated headless Claude sessions " +
+  "Runs one eval. Use without_skill alone before building (omit skill_path). Spawns isolated Claude sessions " +
   "for each configuration (default with_skill and without_skill) x N runs, all in parallel in this one call — " +
   "never with-skill first and baselines later. Each run gets a fresh throwaway directory as its working " +
   "directory; the full message stream is captured to transcript.jsonl, and timing.json + metrics.json are " +
@@ -52,17 +52,18 @@ export const description =
   "After all evals, run aggregate_benchmark.";
 
 export const inputShape = {
-  skill_path: z.string().describe("Absolute path to the skill directory."),
+  skill_path: z.string().min(1).optional().describe("Required except for without_skill alone. Omit for a pre-build baseline."),
   evals_path: z
     .string()
     .describe(
       "Path to evals.json (house schema; the official Anthropic eval shape {skills, query, files, expected_behavior} is also accepted and normalized).",
     ),
   eval_id: z.string().describe("Which eval in the file to run, by id."),
-  workspace: z.string().optional().describe("Workspace root. Default: <skill-parent>/<skill-name>-workspace."),
+  workspace: z.string().optional().describe("Workspace root. Default beside skill directory, or <evals-dir>/<skill_name>-workspace when omitted."),
   iteration: z.number().int().min(1).default(1).describe("Writes under iteration-N/."),
   configurations: z
     .array(z.enum(["with_skill", "without_skill", "old_skill"]))
+    .min(1)
     .default(["with_skill", "without_skill"])
     .describe("old_skill requires old_skill_path (snapshot comparison for skill improvements)."),
   old_skill_path: z.string().optional(),
@@ -148,9 +149,10 @@ export function statusFromResult(args: {
 }
 
 export async function handler(args: Input): Promise<ToolResult> {
-  const skillPath = resolve(args.skill_path);
-  if (!existsSync(skillPath)) {
-    return err(`skill_path does not exist: ${skillPath}`, {
+  const baselineOnly = args.configurations.every((config) => config === "without_skill");
+  const skillPath = args.skill_path ? resolve(args.skill_path) : undefined;
+  if (!baselineOnly && (!skillPath || !existsSync(join(skillPath, "SKILL.md")))) {
+    return err("skill_path must point to a directory containing SKILL.md", {
       code: "skill_path_missing",
       suggestion: "Pass an existing skill directory path in skill_path.",
     });
@@ -162,25 +164,27 @@ export async function handler(args: Input): Promise<ToolResult> {
       suggestion: "Pass an existing evals.json path in evals_path.",
     });
   }
-  if (args.configurations.includes("old_skill") && !args.old_skill_path) {
-    return err("configurations include old_skill but old_skill_path is not set", {
+  if (args.configurations.includes("old_skill") && (!args.old_skill_path || !existsSync(join(args.old_skill_path, "SKILL.md")))) {
+    return err("configurations include old_skill but old_skill_path must point to an existing skill", {
       code: "missing_old_skill_path",
       suggestion: 'Set old_skill_path when configurations includes "old_skill".',
     });
   }
 
-  const fm = parseSkillDir(skillPath);
-  const skillName = fm.name ?? basename(skillPath);
+  const fallback = basename(skillPath ?? dirname(evalsPath)) || "baseline";
 
   let evalsFile: { skill_name: string; evals: EvalDef[] };
   try {
-    evalsFile = loadEvalsFile(evalsPath, skillName);
+    evalsFile = loadEvalsFile(evalsPath, fallback);
   } catch (e) {
     return err(`could not load evals file: ${e instanceof Error ? e.message : String(e)}`, {
       code: "invalid_evals_file",
       suggestion: "Fix evals_path to point at a valid evals.json (house or official Anthropic shape).",
     });
   }
+  const skillName = !baselineOnly && skillPath
+    ? parseSkillDir(skillPath).name ?? fallback
+    : evalsFile.skill_name.trim() || fallback;
   const evalDef = evalsFile.evals.find((ev) => ev.id === args.eval_id);
   if (!evalDef) {
     return err(`no eval with id "${args.eval_id}" — available: ${evalsFile.evals.map((ev) => ev.id).join(", ")}`, {
@@ -212,7 +216,9 @@ export async function handler(args: Input): Promise<ToolResult> {
     }
   }
 
-  const wsRoot = workspaceRoot(skillPath, args.workspace);
+  // Treat the eval identity as a single directory name, never as a path.
+  const workspaceName = basename(skillName).replace(/^\.+$/, "baseline") || fallback;
+  const wsRoot = workspaceRoot(skillPath ?? join(dirname(evalsPath), workspaceName), args.workspace);
   const evalDir = join(iterationDir(wsRoot, args.iteration), evalDef.id);
   writeJson(wsRoot, join(evalDir, "eval_metadata.json"), {
     eval_id: evalDef.id,
@@ -230,7 +236,7 @@ export async function handler(args: Input): Promise<ToolResult> {
 
   // Build one temp plugin per skill-bearing configuration, shared across runs.
   const pluginDirs = new Map<Config, string>();
-  if (args.configurations.includes("with_skill")) {
+  if (skillPath && args.configurations.includes("with_skill")) {
     pluginDirs.set("with_skill", buildFullSkillPlugin(skillPath, skillName));
   }
   if (args.configurations.includes("old_skill") && args.old_skill_path) {
@@ -289,6 +295,7 @@ export async function handler(args: Input): Promise<ToolResult> {
     const totalCost = Math.round(records.reduce((acc, r) => acc + r.cost_usd, 0) * 10000) / 10000;
 
     const structured = {
+      skill_name: skillName,
       eval_id: evalDef.id,
       workspace_dir: evalDir,
       runs: records,

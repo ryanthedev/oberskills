@@ -13,6 +13,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { z } from "zod";
 import type { Timing } from "../types.ts";
 
 export function workspaceRoot(skillPath: string, override?: string): string {
@@ -125,6 +126,12 @@ function listDirs(dir: string): string[] {
     .sort();
 }
 
+const expectedRuns = z.object({
+  configurations: z.array(z.string()),
+  runs: z.number().int().positive(),
+});
+const gradeSummary = z.object({ pass_rate: z.number().min(0).max(1) });
+
 /**
  * Walk an iteration directory of graded runs. Returns runs plus reader notes
  * (e.g. run dirs missing grading.json, which are warned and skipped).
@@ -139,19 +146,33 @@ export function walkIterationDir(iterDir: string): { runs: WalkedRun[]; notes: s
     const evalId = typeof meta?.eval_id === "string" ? (meta.eval_id as string) : evalName;
     const displayName = typeof meta?.eval_name === "string" ? (meta.eval_name as string) : evalName;
 
-    for (const configuration of listDirs(evalDir)) {
+    const configurations = listDirs(evalDir);
+    const expected = expectedRuns.safeParse(meta);
+    if (configurations.length === 0) notes.push("No configurations in " + evalDir);
+    if (expected.success) {
+      for (const config of expected.data.configurations) {
+        if (!configurations.includes(config)) notes.push("Missing configuration " + join(evalDir, config));
+      }
+    }
+    for (const configuration of configurations) {
       const configDir = join(evalDir, configuration);
       // run-N fallback: when no run-N subdirs exist, the config dir IS the run.
-      let runDirs = listDirs(configDir)
-        .filter((d) => d.startsWith("run"))
-        .map((d) => join(configDir, d));
-      if (runDirs.length === 0) runDirs = [configDir];
-
-      runDirs.forEach((rd, i) => {
-        let grading = readJsonIf(join(rd, "grading.json"));
-        if (!grading) grading = readJsonIf(join(configDir, "grading.json"));
-        if (!grading) {
-          notes.push(`no grading.json in ${rd} — skipped`);
+      const numbered = listDirs(configDir)
+        .filter((name) => name.startsWith("run"))
+        .map((name) => ({ path: join(configDir, name), number: Number(/^run-(\d+)$/.exec(name)?.[1]) }))
+        .sort((a, b) => a.number - b.number);
+      const entries = numbered.length ? numbered : [{ path: configDir, number: 1 }];
+      if (entries.some((entry, i) => entry.number !== i + 1)) {
+        notes.push("Missing or invalid run number in " + configDir);
+      }
+      if (expected.success && expected.data.configurations.includes(configuration) && entries.length !== expected.data.runs) {
+        notes.push("Run count disagrees with eval_metadata.json in " + configDir);
+      }
+      entries.forEach(({ path: rd, number }) => {
+        if (!Number.isSafeInteger(number)) return;
+        const grading = readJsonIf(join(rd, "grading.json"));
+        if (!grading || !gradeSummary.safeParse(grading.summary).success) {
+          notes.push(`no grading.json or unreadable grade in ${rd} — skipped`);
           return;
         }
         // timing fallback chain: run dir -> config dir -> grading.json embedded
@@ -163,7 +184,7 @@ export function walkIterationDir(iterDir: string): { runs: WalkedRun[]; notes: s
           eval_id: evalId,
           eval_name: displayName,
           configuration,
-          run_number: i + 1,
+          run_number: number,
           run_dir: rd,
           grading,
           timing: resolvedTiming,

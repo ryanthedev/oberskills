@@ -145,10 +145,6 @@ const TIME_SENSITIVE_RE =
   /\b(as of (january|february|march|april|may|june|july|august|september|october|november|december|\d{4})|at the time of writing|in the coming (weeks|months))\b/i;
 const CITATION_CONTEXT_RE = /https?:\/\/|arxiv|\b\d{4}\.\d{4,5}\b|fetched|accessed|published/i;
 
-function hasExplicitSkillRelativeBasis(line: string): boolean {
-  return /\b(skill directory|this skill|sibling)\b/i.test(line);
-}
-
 // ---------------------------------------------------------------------------
 // Core
 // ---------------------------------------------------------------------------
@@ -304,6 +300,17 @@ export function validateSkill(skillPath: string): ValidationResult {
       }
     }
 
+    // Portable estimate, independent of any provider tokenizer.
+    const tokens = Math.ceil(body.length / 4);
+    if (tokens > 5000) {
+      warnings.push(find("body-tokens", "SKILL.md body exceeds 5,000 estimated tokens (4 characters per token)", skillMd));
+    }
+    // IDs often occur inside inline code or example configuration blocks.
+    const modelVersion = /\b(?:(?:claude|gpt|gemini|opus|sonnet|haiku|fable)(?:[- ](?:opus|sonnet|haiku|fable))?[- ]?v?\d+(?:[.-]\d+)*o?|o[134](?:-mini)?)\b/i;
+    if (modelVersion.test(body) || (typeof raw.model === "string" && modelVersion.test(raw.model))) {
+      warnings.push(find("hardcoded-model", "Hardcoded model ID or version in SKILL.md — prefer a capability or family", skillMd));
+    }
+
     // --- body line-by-line lints (BODY only — frontmatter is linted above;
     // code fences and inline code spans are stripped, original line numbers kept)
     lintableLines(content, body).forEach(({ lineNo, line }) => {
@@ -313,21 +320,6 @@ export function validateSkill(skillPath: string): ValidationResult {
       if (TIME_SENSITIVE_RE.test(line) && !CITATION_CONTEXT_RE.test(line)) {
         warnings.push(
           find("time-sensitive", "time-sensitive phrasing will go stale (citation-context dates are exempt)", skillMd, lineNo),
-        );
-      }
-      if (
-        /(^|[\s(`'"])references\//.test(line) &&
-        !line.includes("${CLAUDE_SKILL_DIR}") &&
-        !line.includes("${CLAUDE_PLUGIN_ROOT}") &&
-        !hasExplicitSkillRelativeBasis(line)
-      ) {
-        warnings.push(
-          find(
-            "bare-relative-path",
-            "bare relative references/ path — make the resolution basis explicit so links resolve from any cwd",
-            skillMd,
-            lineNo,
-          ),
         );
       }
     });

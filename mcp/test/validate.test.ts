@@ -314,10 +314,10 @@ describe("validate_skill rules", () => {
     expect(rules(r2.warnings)).toContain("substitution-vars-in-references");
   });
 
-  test("bare relative references/ path in SKILL.md warns unless resolution basis is explicit", () => {
+  test("skill-relative references/ paths are portable", () => {
     const bare = GOOD + "\nRead references/deep.md for more.\n";
     const r1 = run(makeSkill("good-skill", bare, { "references/deep.md": "x\n" }));
-    expect(rules(r1.warnings)).toContain("bare-relative-path");
+    expect(r1.warnings).toEqual([]);
 
     const explicit = GOOD + "\nLoad references/design.md in this skill directory.\n";
     const r2 = run(makeSkill("good-skill", explicit, { "references/design.md": "x\n" }));
@@ -378,14 +378,43 @@ describe("validate_skill rules", () => {
     const md =
       GOOD +
       "\n```\nOpen scripts\\helpers\\run.py — fenced, exempt.\nRead references/fenced.md\n```\n" +
-      "\nUse `references/span.md` in a code span — exempt.\n" +
-      "\nRead references/real.md for more.\n";
+      "\nUse `as of 2026 references/span.md` in a code span — exempt.\n" +
+      "\nAs of 2026 read references/real.md.\n";
     const r = run(makeSkill("good-skill", md, { "references/real.md": "x\n" }));
     expect(rules(r.warnings)).not.toContain("windows-paths");
-    const bare = r.warnings.filter((w) => w.rule === "bare-relative-path");
-    expect(bare).toHaveLength(1);
+    const dated = r.warnings.filter((w) => w.rule === "time-sensitive");
+    expect(dated).toHaveLength(1);
     // Original line number preserved: GOOD is 8 newline-terminated lines; the
-    // flagged "Read references/real.md" line lands on file line 17.
-    expect(bare[0]?.line).toBe(17);
+    // flagged "As of 2026" line lands on file line 17.
+    expect(dated[0]?.line).toBe(17);
   });
+});
+
+test("body estimate excludes frontmatter and includes exactly the first token over budget", () => {
+  const header = GOOD.split("---\n\n")[0] + "---\n";
+  for (const length of [19999, 20000, 20001]) {
+    const result = run(makeSkill("good-skill", header + "a".repeat(length)));
+    expect(rules(result.warnings).includes("body-tokens")).toBe(length > 20000);
+  }
+});
+
+test("warns on specific models, including inline IDs, but permits families and unrelated versions", () => {
+  for (const model of ["Claude Opus 5", "claude-sonnet-4-6", "GPT-6.x", "`gpt-4o-mini`", "Gemini 4", "Fable 5.1"]) {
+    expect(rules(run(makeSkill("good-skill", GOOD + model)).warnings)).toContain("hardcoded-model");
+  }
+  const pinned = GOOD.replace("name: good-skill", "name: good-skill\nmodel: claude-opus-5");
+  expect(rules(run(makeSkill("good-skill", pinned)).warnings)).toContain("hardcoded-model");
+  expect(run(makeSkill("good-skill", GOOD + "Claude, GPT, Gemini and Node 22")).warnings).toEqual([]);
+});
+
+test("standalone validator reports the shared findings and distinguishes errors from warnings", () => {
+  const cli = new URL("../../scripts/validate-skill.ts", import.meta.url).pathname;
+  for (const md of [GOOD, GOOD + "Use Gemini 4", "# Missing metadata"]) {
+    const dir = makeSkill("good-skill", md);
+    const expected = validateSkill(dir);
+    const result = Bun.spawnSync(["bun", cli, dir]);
+    expect(result.exitCode).toBe(expected.valid ? 0 : 1);
+    expect(JSON.parse(result.stdout.toString())).toEqual(expected);
+  }
+  expect(Bun.spawnSync(["bun", cli]).exitCode).toBe(2);
 });

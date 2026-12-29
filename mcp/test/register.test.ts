@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readVersion } from "../src/register.ts";
 
 // Read from the manifest rather than hardcoding, so a release bump doesn't
@@ -24,4 +26,16 @@ describe("register manifest version", () => {
 
     expect(readVersion()).toBe(codexVersion);
   });
+});
+
+test("prefers the Claude runtime manifest over the bundled Codex version", () => {
+  const root = mkdtempSync(join(tmpdir(), "claude-plugin-"));
+  try {
+    process.env.CLAUDE_PLUGIN_ROOT = root;
+    mkdirSync(join(root, ".claude-plugin"));
+    writeFileSync(join(root, ".claude-plugin/plugin.json"), JSON.stringify({ version: "42.1.0" }));
+    expect(readVersion()).toBe("42.1.0");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
