@@ -1,7 +1,7 @@
 {
   "name": "oberskills",
-  "version": "3.0.1",
-  "description": "Discipline plugins for Claude Code — prompt engineering, agent dispatch, writing, search, and browser/DevTools control",
+  "version": "4.0.0",
+  "description": "Five shared skills for Claude Code, Codex and AGY — prompt, skill-craft, write, web-research and browser. Evaluation is opt-in.",
   "author": {
     "name": "r"
   },

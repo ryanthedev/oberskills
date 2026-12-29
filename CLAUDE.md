@@ -1,85 +1,68 @@
-# CLAUDE.md
+# Working on oberskills
 
-This file provides guidance to Claude Code when working with this repository.
+Keep one shared skill tree for Claude Code, Codex and AGY.
 
-## Repository Purpose
+| Skill | Responsibility |
+|---|---|
+| prompt | DESIGN and REVIEW of prompt wording, including agent bodies |
+| skill-craft | Skill and agent-definition structure, frontmatter, tests and packaging |
+| write | Drafting, editing, voice profiles, advisory prose lint and opt-in interactive review |
+| web-research | Inline and deep research with local grounding and checked sources |
+| browser | Live Chrome control through mcp-browser |
 
-This is a Claude Code plugin containing reusable skills and commands — workflow patterns that guide Claude through specific tasks like prompt engineering, subagent dispatch, skill creation, web research, live browser control, and human-sounding writing. The two meta-skills (prompt, skill-craft) are teaching instruments: their job is to make the Claude that invokes them produce best-practice prompts, dispatches, and skills.
+## Loading and release
 
-## Structure
+Follow the [installation instructions](README.md#install) for each host.
+Claude Code reads `.claude-plugin/plugin.json`. Keep the browser server and
+its SessionStart dependency hook. Codex uses `.codex-plugin/plugin.json`,
+`./skills/` and `./.mcp.json` with `scripts/start-browser-mcp.sh`. Keep Codex
+hook-free. Never add evaluation to daily startup.
 
-```
-oberskills/
-├── .claude-plugin/
-│   └── plugin.json          # Manifest: name, version, mcpServers (skill-eval, mcp-browser), SessionStart dep hooks (one per server)
-├── .codex-plugin/
-│   └── plugin.json          # Codex manifest: shared skills + .mcp.json companion
-├── .mcp.json                # Codex MCP wrapper launch config (uses scripts/)
-├── scripts/                 # start-skill-eval-mcp.sh, start-browser-mcp.sh — Codex MCP launchers
-├── skills/                  # Skills (skills/<name>/SKILL.md + references/ — the current format)
-│   ├── prompt/              # Claude-first prompt design + review; 8 reference files
-│   ├── skill-craft/         # Skill creation/eval/review; references/ + agents/analyzer.md
-│   ├── write/               # Prose: AI-tell removal + six axes (job, depth, shape, style, copy, voice) + argument lens; 9 reference files, voices/_template.md, scripts/prose-lint.mjs (zero-dep, bun or node)
-│   ├── web-research/        # Multi-angle web research; 3 reference files
-│   ├── browser/             # Live Chrome control via the mcp-browser server; 3 reference files
-├── evals/                   # Hand-authored eval sets (evals/<skill>/) — see evals/README.md
-├── mcp/                     # skill-eval MCP server (Bun + TypeScript, strict)
-│   ├── src/                 # server bootstrap, register, tools/, lib/, types.ts
-│   ├── data/                # pressure-blocks.json, rationalization-patterns.json
-│   ├── prompts/             # grader.md, comparator.md, query-gen, description-improvement
-│   └── test/                # bun test; live tests gated behind RUN_LIVE_EVALS=1
-└── mcp-browser/             # browser MCP server (Bun + TypeScript, puppeteer-core, hexagonal)
-    ├── src/                 # server, register, tools/, core/, adapters/, lib/, types.ts
-    └── test/
-```
+For AGY, load the selected skill directory directly. Use `search_web` for
+discovery and `ask_question` for a blocking question. Use `invoke_subagent`
+for isolated work, `swarm` for independent parallel questions and
+`run_workflow` to execute a configured procedure. Keep an inline path for
+ordinary tasks.
 
-`*-workspace/` directories (skill-eval run output, refresh briefs) are gitignored scratch — never commit them, and note that `skills/<name>-workspace/` snapshots contain full `SKILL.md` copies.
+The Claude plugin manifest is the version source. Match its version in
+the Codex manifest on every release. Preserve the runtime Claude root and
+Codex fallback in `mcp/src/register.ts`. Reload plugins after manifest changes.
+Keep version banners out of skill bodies.
 
-## Conventions
+## Authoring
 
-- **Skills format**: new/refreshed components are skills (`skills/<name>/SKILL.md`), not flat commands — Claude Code merged commands into skills; the directory name defines the command name. Frontmatter includes `name` (matches directory), `description` (third person, what + when, exclusion clause), `when_to_use` (trigger phrases). `description` + `when_to_use` ≤ 1,536 chars combined.
-- **Paths**: shared `SKILL.md` bodies should use host-neutral wording such as `references/design.md` in this skill directory. Keep `${CLAUDE_PLUGIN_ROOT}` / `${CLAUDE_SKILL_DIR}` only in Claude-specific manifests, hooks, commands, or explicitly labeled Claude-only sections. Never rely on substitution inside `references/*.md` (use skill-name phrasing there).
-- **Evidence discipline**: every number in a skill traces to a source; each canonical number lives in exactly one file, others point to it. No anti-rationalization tables or self-assessed compliance constructs in skill bodies (binding decision; `validate_skill` lints for them).
-- **No version banners**: skills do not read or display the plugin version. `plugin.json` is the single version source.
-- **MCP server code**: Bun + strict TypeScript; `bunx tsc --noEmit` and `bun test` must pass clean; no `console.log` in `src/` (stdout is the MCP transport — stderr only).
-- Dogfood gate: `validate_skill` over **every** skill in `skills/` must report zero errors and zero warnings. Enforced by `bun test` in `mcp/` (the dogfood test walks `skills/`, skipping gitignored `*-workspace/`), so a drifted skill fails the suite instead of waiting for someone to notice.
+- Match `name` to the directory. Put what, when and exclusions in the
+  portable third-person `description`. Keep optional `when_to_use` plus
+  description within 1,536 characters.
+- Resolve paths like `references/build.md` from the owning skill. Link
+  every reference directly from its skill body. Avoid host substitutions
+  in shared content. Keep platform-specific configuration in the adapter.
+- Keep evidence near quantitative claims and thresholds in one canonical
+  location. Retain executable verification. Avoid self-assessed compliance
+  and rationalization tables.
+- Leave generated `*-workspace/` trees, snapshots and private voices out
+  of distributions. Keep fixtures and assertions under `evals/`.
+- For Bun server changes use strict TypeScript. Reserve stdout for MCP
+  transport and send diagnostics to stderr.
 
-## Dual-host support
+## Verification
 
-- Preserve both `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`; do not add Codex hooks.
-- Keep Claude-specific model/mechanics references labeled, and keep shared `SKILL.md` bodies portable.
-- Do not introduce Claude-only substitutions into shared skill bodies unless the section is explicitly Claude-only.
-- Run both MCP package suites after manifest or server changes: `cd mcp && bunx tsc --noEmit && bun test`, then `cd ../mcp-browser && bunx tsc --noEmit && bun test`.
+Install optional tooling with `(cd mcp && bun install)`. Run
+`bun scripts/validate-skill.ts skills/prompt` from the root, substituting
+each shipped directory. Require zero errors and warnings for all five.
+The CLI, MCP packaging handler and dogfood tests share `validateSkill`.
 
-## Working on the MCP server
-
-```bash
-cd mcp
-bun install
-bunx tsc --noEmit     # typecheck (strict)
-bun test              # unit suite
-RUN_LIVE_EVALS=1 bun test test/smoke.live.test.ts   # live smoke (~$0.15, spawns Agent SDK sessions)
+```sh
+(cd mcp && bunx tsc --noEmit && bun test)
+bun test skills/write/scripts
 ```
 
-The write skill's prose lint has its own tests, outside both MCP packages: `bun test skills/write/scripts` (or `node --test skills/write/scripts/prose-lint.test.mjs`). Two of them are sync tests — they fail if a threshold or phrase the lint matches stops being stated in the skill's prose, which is what keeps `prose-lint.data.json` from drifting.
+The prose tests check documented thresholds and phrase lists against the
+lint data. For browser changes also run the browser package's typecheck
+and tests. Keep its dependencies separate from evaluation.
 
-Changes to `plugin.json` (mcpServers/hooks) need `/reload-plugins` or a restart to take effect.
-
-## Installation
-
-```bash
-/plugin marketplace add ryanthedev/rtd-claude-inn
-/plugin install oberskills@rtd
-```
-
-## Components
-
-| Component | Form | Purpose |
-|-----------|------|---------|
-| **prompt** | skill | Claude-first prompt design + adversarial review (owns all prompt review, incl. agent prompts) |
-| **skill-craft** | skill | Skill creation/eval/review, orchestrating the skill-eval MCP tools |
-| **skill-eval** | MCP server | validate_skill, test_triggers, optimize_description, run_eval, grade_run, aggregate_benchmark, compare_outputs |
-| **web-research** | skill | Multi-angle parallel web search with extraction |
-| **write** | skill | Prose drafting/editing/review: measured AI-tell removal, routed by six axes — reader's job, edit depth, shape, style cards, copy, voice — with a deterministic prose lint and an argument-integrity review lens |
-| **browser** | skill | Drives a live Chrome session through the mcp-browser tools |
-| **mcp-browser** | MCP server | 40 puppeteer-core browser tools (snapshot/refs, interaction, extraction, perf/network, storage/capture) |
+For opt-in MCP use `bash scripts/start-skill-eval-mcp.sh` as a stdio
+launcher. See [evals](evals/README.md) for pathless baselines and incomplete
+comparisons. Live model checks require credentials and spend budget.
+Run `RUN_LIVE_EVALS=1 bun test test/smoke.live.test.ts` from `mcp/` only
+when live evaluation is intended. Report skipped checks separately.

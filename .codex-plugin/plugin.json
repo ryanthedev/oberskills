@@ -1,7 +1,7 @@
 {
   "name": "oberskills",
-  "version": "3.0.1",
-  "description": "Discipline plugins for Codex: prompt engineering, skill authoring, writing, research, and browser control",
+  "version": "4.0.0",
+  "description": "Five shared skills for Claude Code, Codex and AGY — prompt, skill-craft, write, web-research and browser. Evaluation is opt-in.",
   "author": {
     "name": "r"
   },
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "oberskills",
     "shortDescription": "Workflow skills for Codex",
-    "longDescription": "Skills and MCP tools for prompt design, skill authoring, writing, research workflows, and browser automation in Codex.",
+    "longDescription": "Design prompts, build skills, edit prose, verify web sources and control Chrome with the shared Claude Code, Codex and AGY skills.",
     "developerName": "r",
     "category": "Productivity",
     "capabilities": ["Interactive", "Write"],
