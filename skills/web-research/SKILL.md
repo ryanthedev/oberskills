@@ -73,7 +73,6 @@ Dispatch the planner with the host's subagent/delegation tool when available; ot
 - breadth: wide coverage of the landscape, shallow per dimension
 - deep: a handful of high-value dimensions, prioritized by quality likelihood
 
-Exact counts per mode live in the planner prompt (`references/search-prompts.md` in this skill directory). Breadth's fan-out deliberately sits above the agent skill's default parallel ceiling: search dimensions are independent and non-overlapping, never refine each other, and each writes its own file — the case that skill's fan-out sizing allows to go wider.
 
 Wait for the planner's result before dispatching search. Show the user the plan before dispatching search agents.
 
@@ -122,12 +121,10 @@ After synthesis returns, a separate verifier agent checks cited URLs and returns
 | Agent | Tier | Effort | Why |
 |-------|------|--------|-----|
 | Planner | mid | medium | Weighs which angles are worth searching; doesn't need the strongest model |
-| Search agents | mid | low | Bounded extract-and-write work. Tier is a deliberate deviation from the agent skill's cheaper research/lookup default: verbatim extraction and source triage need the reasoning depth |
 | Cross-pollination | mid | low–medium | Gap-filling is search, not synthesis |
 | Verifier (deep) | mid | low | Checking a claim against a page is easier than producing it |
 | Synthesis | (inherit) | (inherit) | Never override the user's model |
 
-"mid" is the host's workhorse tier, a step below its strongest model. Effort is the first lever and tier the second; the canonical guidance on both, and what each effort level buys, is the `oberskills:agent` skill's model-and-effort section. Set effort only where the host exposes it per subagent — otherwise the scope limits written into each prompt do that job.
 
 Search agents return file paths only, not full page content.
 
@@ -152,4 +149,3 @@ Checked against the live `Agent` tool schema and the [subagents docs](https://co
 
 - **Waiting.** In an interactive session every `Agent` dispatch runs in the background and its result arrives as a completion notification in a later turn; the orchestrator cannot request a foreground run. "Wait" therefore means: after a gating dispatch, do nothing that depends on the result, and resume the pipeline when the notification arrives. For Step 2, count notifications against the dimensions dispatched and hold until every one is in. Headless (`-p`) and SDK runs may block on the dispatch instead; if the live schema offers a foreground option, use it for the gating dispatches. The rule is the same either way.
 - **Effort.** `effort` is a subagent-definition frontmatter field, not an `Agent` call parameter; a plain dispatch inherits the session's effort. The Effort column applies only when dispatching through a definition that sets it.
-- **Permissions.** Where no dialog host exists (headless, SDK), a permission prompt is auto-denied rather than shown (mechanics: the `oberskills:agent` skill's mechanics reference), so a subagent's write outside the project can fail while the agent still reports a path — the reason Step 2 probes the run directory and checks file sizes.

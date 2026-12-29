@@ -2,7 +2,7 @@
 
 Skills that make Claude Code and Codex better at the things they are worst at: writing like a person, searching the web without hallucinating URLs, building skills that actually work, and not embarrassing themselves when dispatching agents.
 
-As of v2.0.0 the three meta-skills — `prompt`, `agent`, `skill-craft` — are full skills (`skills/<name>/SKILL.md`) rebuilt on a 2026 research pass (Anthropic platform docs, ~100 arXiv papers, practitioner practice), and the skill-eval pipeline is a Bun/TypeScript MCP server instead of Python scripts.
+As of v2.0.0 the two meta-skills — `prompt`, `skill-craft` — are full skills (`skills/<name>/SKILL.md`) rebuilt on a 2026 research pass (Anthropic platform docs, ~100 arXiv papers, practitioner practice), and the skill-eval pipeline is a Bun/TypeScript MCP server instead of Python scripts.
 
 This repo keeps one shared source tree for both hosts. Claude Code uses `.claude-plugin/plugin.json`; Codex uses `.codex-plugin/plugin.json` and `.mcp.json`.
 
@@ -11,10 +11,6 @@ This repo keeps one shared source tree for both hosts. Claude Code uses `.claude
 ### prompt
 
 Claude-first prompt engineering. DESIGN mode drafts or fixes a prompt; REVIEW mode audits one adversarially and returns a verdict table. Nine evidence-cited principles inline; eight reference files on demand (Claude model deltas, verbatim Anthropic snippet library, context engineering, optimization, security, porting to non-Claude models). Covers the current-era shifts: de-prompting, prefill removal, adaptive thinking and effort instead of CoT incantations, purpose-conditioned few-shot counts, reasoning-before-answer schema ordering.
-
-### agent
-
-Subagent dispatch guidance, built for the moment you write an `Agent` call: dispatch-vs-inline cost gate, the four-part delegation contract, model and effort selection for the current lineup, fan-out sizing, fork vs fresh subagent, and debiased verifier dispatch (no intent framing, separate verifier, weaker model allowed). References carry platform mechanics, orchestration patterns, and the canonical verification-bias evidence.
 
 ### skill-craft
 
@@ -57,10 +53,6 @@ Parallel search agents fan out across multiple dimensions (docs, tutorials, disc
 
 Drives a live Chrome through a persistent puppeteer-core connection (the bundled `mcp-browser` server, 40 tools): snapshot the accessibility tree and act on stable element refs; click, type, drag, fill forms; extract and collect structured data; screenshots and PDFs; Lighthouse audits and Core Web Vitals traces; intercept, stub, or block network requests and export HAR; emulate devices; save and restore sessions. Large payloads spill to disk and get read by a subagent, so a DOM dump never lands in your main context.
 
-### clarify
-
-Decomposes user intent through structured brainstorming before acting on ambiguous requests. Run it yourself with `/oberskills:clarify`, let Claude reach for it when a request is genuinely ambiguous, or let other skills chain into it. The fault taxonomy and question-selection method are cited to the clarification-question literature.
-
 ## How They Connect
 
 ```
@@ -71,9 +63,6 @@ skill-craft ──┬─ CREATE: intake → design → baseline → build → ev
 prompt ──┬─ DESIGN: principles + on-demand references
          └─ REVIEW: adversarial audit → verdict table
               (owns ALL prompt review, including agent prompt files)
-
-agent ──── dispatch gate → delegation contract → model/effort → verifier dispatch
-              (chains to prompt for long/novel briefs, clarify for ambiguous intent)
 
 write ──┬─ EDIT: axes (job · depth · shape · style · copy · voice) → core rules + surface rules (+ deep craft if needed)
         └─ REVIEW: scan → orient → top issues → next batch → offer edit

@@ -1,6 +1,5 @@
 # REVIEW — Auditing an existing skill
 
-Scope: skill directories (SKILL.md + bundled files). Agent prompt files and dispatch briefs are not reviewed here — invoke `oberskills:prompt` REVIEW. Auditing a *subagent definition's frontmatter fields* is also out of scope: the canonical field table is the `oberskills:agent` skill's mechanics reference.
 
 ## Contents
 
@@ -15,7 +14,6 @@ Scope: skill directories (SKILL.md + bundled files). Agent prompt files and disp
 
 ## 1. Review stance
 
-- **Audit the artifact neutrally — do not adopt the author's narrative.** Reviewing with the author's intent in frame ("this skill implements X correctly") measurably collapses defect detection; review what the file says, not what it was meant to say. Evidence and debiasing rules: the `oberskills:agent` skill's verifier-dispatch reference.
 - **Audit the structural skeleton before the wording.** Authors cannot see their own structural problems; check section ordering, gate placement, and reference topology before sentence-level critique.
 - Quote evidence for every finding — file and line, with the offending text.
 
@@ -46,7 +44,6 @@ Grade each dimension PASS / WARN / FAIL, with quoted evidence.
 
 One realistic fresh-context run, minimum:
 
-- Author a single representative eval (per this skill's eval reference) and run it with `run_eval` — or dispatch a fresh subagent per `oberskills:agent` with the skill preloaded and a realistic task. Keep the dispatch free of intent framing.
 - Check: workflow followed without confusion, no steps skipped, output matches the expected shape, no hallucinated extra steps.
 
 For discipline/process skills, add a pressure run: a realistic scenario with 3+ declared `pressure_blocks` (or, manually, a "we're late, just do the quick version" framing). Does the agent shortcut? Grading and verdicts come from the tool output, never from your own assessment of the transcript.

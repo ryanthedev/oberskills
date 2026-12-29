@@ -44,9 +44,6 @@ SKILL.md carries the core decision table. Additional mechanics that change the c
 | Skill + `context: fork` vs subagent with `skills:` field | Forked skill: system prompt comes from the agent type, the task IS the SKILL.md content, CLAUDE.md also loads (except Explore/Plan agents). Subagent with `skills:`: system prompt is the subagent's markdown body, the task is Claude's delegation message, preloaded skills + CLAUDE.md also load |
 | `context: fork` precondition | Only for task content with an actionable prompt. A guideline-only forked skill hands the subagent guidelines with no task — it returns without meaningful output |
 | `paths` frontmatter | Glob patterns gate auto-activation to matching files — use for file-type-bound skills (e.g. only when touching `*.tf`) |
-| `/btw` | For a one-off side question about content already in the conversation, `/btw` beats spawning a subagent; use a subagent when the answer needs new tool work. What `/btw` can see and do: the `oberskills:agent` skill |
-| Subagent nesting | Deep nesting is a design smell — each layer distills again and compounds the chance an instruction is lost, so justify every level beyond the first. Whether and how deep the harness permits nesting: the `oberskills:agent` skill's mechanics reference |
-| Skill preloading into subagents | Subagents don't inherit skills. Preload via the subagent's `skills:` frontmatter field, or explicit flat `Skill(...)` lines in the dispatch prompt. Field reference and dispatch rules: the `oberskills:agent` skill |
 
 ## 3. Invocation control
 

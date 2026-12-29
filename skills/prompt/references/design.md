@@ -19,7 +19,6 @@ What dominates the design changes with the target:
 | Target | What dominates | Notes |
 |---|---|---|
 | System prompt | Governance layers (§2); right altitude between hardcoded logic and vagueness | Persists across the whole session — every token is paid on every turn |
-| Agent definition / dispatch brief | Outcome + output contract; zero authorship framing for verifiers | Dispatch decisions belong to the agent skill (§6) |
 | Skill body | Standing instructions, not one-time steps — the body persists in context for the rest of the session | Format and evals belong to skill-craft (§7) |
 | Pipeline stage | Input/output contract per stage; structured formats between stages | Module decomposition: optimization.md |
 | Human-runnable prompt | Self-contained context; include a model and effort recommendation inline | The runner may not know the defaults you assume |
@@ -85,9 +84,7 @@ This matches Anthropic's calibration loop: begin with the minimal set of informa
 
 ## 6. Dispatch briefs and agent definitions
 
-This skill writes the prompt text; the agent skill owns the dispatch decision. The four-part delegation contract, model and effort selection, parallelism, and failure prevention live in the agent skill — invoke oberskills:agent for them.
 
-What this skill's principles add to any dispatch text: outcome-focused phrasing rather than an action list; an explicit output contract with a constrained return size (a distilled summary sized per the agent skill's norm, file handoff for bulk); name the artifact the subagent must produce; and zero authorship or intent framing when the subagent is a reviewer or verifier.
 
 ## 7. Skill-body prompts
 

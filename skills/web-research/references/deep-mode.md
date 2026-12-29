@@ -37,7 +37,6 @@ Agent(
 
 ## Step 5: Verify
 
-After synthesis returns, verify in a separate agent that returns verdicts only. Fetching every cited page inline would land a deep report's worth of full pages in the orchestrator's context — the thing path-only returns exist to prevent — and a producer checking its own citations is the weaker check anyway (verifier dispatch rules: the `oberskills:agent` skill's verification section).
 
 Hand the verifier claims and URLs, not the report: pull each cited URL with the specific claim it supports out of the synthesis, and pass only that list — no query framing, no recommendations. Wait for its verdicts before presenting the report. Effort target: low.
 

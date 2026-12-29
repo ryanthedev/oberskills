@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with this repository.
 
 ## Repository Purpose
 
-This is a Claude Code plugin containing reusable skills and commands — workflow patterns that guide Claude through specific tasks like prompt engineering, subagent dispatch, skill creation, web research, live browser control, and human-sounding writing. The three meta-skills (prompt, agent, skill-craft) are teaching instruments: their job is to make the Claude that invokes them produce best-practice prompts, dispatches, and skills.
+This is a Claude Code plugin containing reusable skills and commands — workflow patterns that guide Claude through specific tasks like prompt engineering, subagent dispatch, skill creation, web research, live browser control, and human-sounding writing. The two meta-skills (prompt, skill-craft) are teaching instruments: their job is to make the Claude that invokes them produce best-practice prompts, dispatches, and skills.
 
 ## Structure
 
@@ -18,12 +18,10 @@ oberskills/
 ├── scripts/                 # start-skill-eval-mcp.sh, start-browser-mcp.sh — Codex MCP launchers
 ├── skills/                  # Skills (skills/<name>/SKILL.md + references/ — the current format)
 │   ├── prompt/              # Claude-first prompt design + review; 8 reference files
-│   ├── agent/               # Subagent dispatch guidance; 3 reference files
 │   ├── skill-craft/         # Skill creation/eval/review; references/ + agents/analyzer.md
 │   ├── write/               # Prose: AI-tell removal + six axes (job, depth, shape, style, copy, voice) + argument lens; 9 reference files, voices/_template.md, scripts/prose-lint.mjs (zero-dep, bun or node)
 │   ├── web-research/        # Multi-angle web research; 3 reference files
 │   ├── browser/             # Live Chrome control via the mcp-browser server; 3 reference files
-│   └── clarify/             # Intent decomposition; 2 reference files
 ├── evals/                   # Hand-authored eval sets (evals/<skill>/) — see evals/README.md
 ├── mcp/                     # skill-eval MCP server (Bun + TypeScript, strict)
 │   ├── src/                 # server bootstrap, register, tools/, lib/, types.ts
@@ -79,11 +77,9 @@ Changes to `plugin.json` (mcpServers/hooks) need `/reload-plugins` or a restart 
 | Component | Form | Purpose |
 |-----------|------|---------|
 | **prompt** | skill | Claude-first prompt design + adversarial review (owns all prompt review, incl. agent prompts) |
-| **agent** | skill | Subagent dispatch: delegate-vs-inline, delegation contract, model/effort, verifier dispatch |
 | **skill-craft** | skill | Skill creation/eval/review, orchestrating the skill-eval MCP tools |
 | **skill-eval** | MCP server | validate_skill, test_triggers, optimize_description, run_eval, grade_run, aggregate_benchmark, compare_outputs |
 | **web-research** | skill | Multi-angle parallel web search with extraction |
 | **write** | skill | Prose drafting/editing/review: measured AI-tell removal, routed by six axes — reader's job, edit depth, shape, style cards, copy, voice — with a deterministic prose lint and an argument-integrity review lens |
-| **clarify** | skill | Intent decomposition for ambiguous requests |
 | **browser** | skill | Drives a live Chrome session through the mcp-browser tools |
 | **mcp-browser** | MCP server | 40 puppeteer-core browser tools (snapshot/refs, interaction, extraction, perf/network, storage/capture) |
