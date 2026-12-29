@@ -44,3 +44,15 @@ describe("skill frontmatter portability", () => {
     }
   });
 });
+
+test("skill-craft starter YAML parses with the production parser", () => {
+  const build = readFileSync(join(skillsRoot, "skill-craft/references/build.md"), "utf8");
+  const template = /```yaml\n([\s\S]*?)\n```/.exec(build)?.[1];
+  if (!template) throw new Error("Missing skill template");
+  expect(parseFrontmatter(template)).toMatchObject({
+    name: "release-notes",
+    description: expect.stringContaining("Use for a changelog"),
+    when_to_use: expect.stringContaining("Draft release notes"),
+    body: expect.stringContaining("# Release notes"),
+  });
+});

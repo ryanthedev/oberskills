@@ -6,7 +6,7 @@ Two modes, selected by which inputs you were given:
 
 | Inputs present | Mode |
 |---|---|
-| `benchmark.json` path + skill path (+ iteration directory) | Benchmark pattern analysis |
+| `benchmark.json` path + iteration directory (skill path optional) | Benchmark pattern analysis |
 | `comparison.json` (or compare_outputs result) + skill paths + transcript paths | Post-hoc comparison analysis |
 
 Deliverable for both modes: a distilled final message. Do not write files unless the dispatch asks for one.
@@ -18,6 +18,8 @@ Deliverable for both modes: a distilled final message. Do not write files unless
 Find the patterns that summary statistics hide. The aggregator already computed means, stddevs, deltas, and gates — your job is what those numbers obscure.
 
 **Step 1 — Read `benchmark.json` fully.** Note `metadata` (evals run, runs per configuration), `run_summary` per configuration, the named-config `delta`, the `gates` (`pressure_adherence`, `skill_lift`), and any `notes` the aggregator attached.
+
+**Check completeness before interpretation.** A pre-build `without_skill` run needs no skill directory. Describe its gaps only. Require all planned eval IDs and matching numbered runs on each side before claiming improvement. Missing or unreadable grades make the comparison incomplete. Report the affected paths from notes and treat null delta and null `skill_lift` as unavailable. If aggregation failed because no grades were readable, stop and report the failure. Never substitute a previous benchmark. Ask for regrading or a fresh matched run before interpreting lift. A complete tie or loss is false, a complete win true.
 
 **Step 2 — Per-assertion analysis across all runs** (assertion results live in each run's `grading.json` under `expectations[]` with `text`/`passed`/`evidence`):
 
