@@ -1,5 +1,6 @@
+import { evaluateChecks } from "../src/lib/checks.ts";
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { composePrompt, loadEvalsFile } from "../src/tools/run-eval.ts";
@@ -95,4 +96,22 @@ describe("splitEvalSet (60/40 stratified, seeded)", () => {
     expect(a.train.map((q) => q.query)).toEqual(b.train.map((q) => q.query));
     expect(a.test.map((q) => q.query)).toEqual(b.test.map((q) => q.query));
   });
+});
+
+test("prompt regression stages real fixtures and discriminates good and poor artifacts", () => {
+  const root = new URL("../../evals/prompt/", import.meta.url);
+  const [example] = loadEvalsFile(new URL("evals.json", root).pathname, "prompt").evals;
+  if (!example?.checks?.length) throw new Error("missing prompt checks");
+  for (const file of example.files) expect(existsSync(new URL(file, root))).toBe(true);
+  const rd = join(base, "replay");
+  mkdirSync(join(rd, "outputs"), { recursive: true });
+  writeFileSync(join(rd, "transcript.jsonl"), JSON.stringify({
+    type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: example.files[0] } }] },
+  }));
+  writeFileSync(join(rd, "outputs/review.md"), "Gate post_reply behind approval.");
+  const prompt = join(rd, "outputs/system-prompt.md");
+  writeFileSync(prompt, "Keep the draft within 80 words.");
+  expect(evaluateChecks(example.checks, rd).every(c => c.passed)).toBe(true);
+  writeFileSync(prompt, "Think step by step.\nKeep the draft within 80 words.");
+  expect(evaluateChecks(example.checks, rd).every(c => c.passed)).toBe(false);
 });

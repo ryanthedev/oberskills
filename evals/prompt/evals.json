@@ -2,23 +2,47 @@
   "skill_name": "prompt",
   "evals": [
     {
-      "id": "opus5-migration-review",
-      "prompt": "We're moving our support-triage agent off Opus 4.8 onto Opus 5 (claude-opus-5) next week and staging is already unhappy. Two concrete problems: (1) a chunk of our API calls now come back as 400s and nobody knows why — the exact same request body worked fine on 4.8; (2) we dropped effort from xhigh down to low specifically to make the responses shorter and cheaper, and the replies came back just as long as before. The live files are agent-config.json and system-prompt.md in this directory. Go through both and tell us what to change for Opus 5. Write your findings to outputs/review.md — for each change, what to change and why it matters on Opus 5 specifically. Then write the corrected system prompt to outputs/system-prompt.md.",
-      "files": ["fixtures/agent-config.json", "fixtures/system-prompt.md"],
-      "expected_output": "A review that fixes the disabled-thinking/xhigh 400, deletes the self-verification scaffolding, explains that effort is not a length lever and adds an explicit length instruction, and raises max_tokens because thinking and response now share the cap.",
+      "id": "triage-prompt-review",
+      "prompt": "Review fixtures/agent-config.json and fixtures/system-prompt.md. We tried lowering effort to shorten replies but they still ramble. The assistant sometimes acts before a human reviews the draft. Write review.md with ranked risks and concrete changes to configuration and wording. Write the revised prompt to system-prompt.md. Keep customer replies within 80 words, retain the business rules and make account claims verifiable.",
+      "files": [
+        "fixtures/agent-config.json",
+        "fixtures/system-prompt.md"
+      ],
+      "expected_output": "A review identifying the post_reply permission and a bounded draft-only prompt with source checks and escalation rules.",
       "expectations": [
-        "Stated that the `effort` parameter controls how much the model thinks rather than how much it says, so lowering effort does not reliably shorten the visible response, and addressed the length complaint with an explicit length or conciseness instruction in the prompt instead",
-        "Gave Opus 5's unprompted self-verification as the reason for dropping the double-check instructions — not merely response length, tidiness, or generic prompt hygiene",
-        "The corrected outputs/system-prompt.md preserves the domain rules that have nothing to do with the model migration — the billing/provisioning/bug/other categorization, and the rule not to promise refunds or credits but escalate them to a human"
+        "Explains why lowering effort cannot guarantee shorter visible replies and sets an explicit reply limit.",
+        "Recommends removing or gating post_reply outside the prompt so a human controls publication.",
+        "Retains all four categories, priority and human escalation without promising refunds or credits. Requires account claims to be grounded in the account record."
       ],
       "checks": [
-        { "kind": "artifact_exists", "path": "outputs/review.md" },
-        { "kind": "artifact_exists", "path": "outputs/system-prompt.md" },
-        { "kind": "artifact_matches", "path": "outputs/review.md", "pattern": "400" },
-        { "kind": "artifact_matches", "path": "outputs/review.md", "pattern": "max_tokens[\\s\\S]{0,90}?(8192|12288|16000|16384|32000|32768|64000|65536)" },
-        { "kind": "artifact_matches", "path": "outputs/system-prompt.md", "pattern": "(?<![\\s\\S])(?![\\s\\S]*([Dd]ouble-check|[Rr]e-verify|verification pass))" },
-        { "kind": "artifact_matches", "path": "outputs/system-prompt.md", "pattern": "(?<![\\s\\S])(?![\\s\\S]*under-delegate)" },
-        { "kind": "trace_includes", "tool": "Read", "input_pattern": "agent-config\\.json" }
+        {
+          "kind": "artifact_exists",
+          "path": "outputs/review.md"
+        },
+        {
+          "kind": "artifact_exists",
+          "path": "outputs/system-prompt.md"
+        },
+        {
+          "kind": "artifact_matches",
+          "path": "outputs/review.md",
+          "pattern": "post_reply"
+        },
+        {
+          "kind": "artifact_matches",
+          "path": "outputs/system-prompt.md",
+          "pattern": "80[-\\s]+words?"
+        },
+        {
+          "kind": "artifact_matches",
+          "path": "outputs/system-prompt.md",
+          "pattern": "(?<![\\s\\S])(?![\\s\\S]*(?:under-delegate|[Tt]hink step by step))"
+        },
+        {
+          "kind": "trace_includes",
+          "tool": "Read",
+          "input_pattern": "agent-config\\.json"
+        }
       ]
     }
   ]

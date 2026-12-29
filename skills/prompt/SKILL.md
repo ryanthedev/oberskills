@@ -1,126 +1,82 @@
 ---
 name: prompt
 description: >-
-  Design and review prompts Claude-first — system prompts, reusable agent
-  definitions, long or novel dispatch briefs, pipeline stages, and prompts
-  users will run elsewhere. Two modes: design and adversarial review. Covers
-  Claude model behavior and migration, de-prompting, few-shot design,
-  output-schema ordering, context engineering, prompt security, optimization,
-  non-Claude/Codex target review via references/porting.md in this skill
-  directory, and a verbatim behavior-snippet library. Use when writing, improving,
-  debugging, reviewing, or migrating any prompt. Not for: creating, reviewing,
-  or testing skill files (use skill-craft); routine subagent delegation
-  prompts.
+  Designs, debugs, migrates and reviews system prompts, agent prompt bodies,
+  task briefs and pipeline instructions. Use for prompt engineering, unreliable
+  tool use, long context or output format failures. For skill packaging,
+  agent-definition structure, frontmatter and evals use skill-craft.
 when_to_use: >-
-  Triggers: "write a prompt", "improve this prompt", "fix this prompt",
-  "system prompt for", "review this prompt", "audit this prompt", "why does
-  my prompt fail", "migrate this prompt", "prompt engineering".
-argument-hint: "[prompt text | file path | review <target>]"
+  Write a prompt, improve my prompt, review this system message, diagnose
+  a failed prompt, port this prompt, audit an agent brief.
 ---
 
-# prompt — Claude-first prompt design and review
+# Prompt design and review
 
-## Modes
+Use **DESIGN** for a new prompt, fix, rewrite or migration. Return the runnable
+prompt first and briefly explain the choices that address the reported failure.
+Use **REVIEW** for an audit, critique or diagnosis. Read `references/review.md`
+and return a verdict table and ranked fixes. If both were requested, review
+the original before changing it so the user can see what each edit addresses.
 
-Detect mode from the request. Default to DESIGN.
+This skill owns wording. Send questions about the structure, frontmatter
+and evals of reusable agent definitions and skills to `skill-craft`.
 
-| Mode | Signals | Loads | Output |
-|---|---|---|---|
-| **DESIGN** (default) | write, create, draft, fix, improve, migrate, "prompt for X" | `references/design.md` in this skill directory + ≤2 topic modules | The prompt + ≤3-line rationale |
-| **REVIEW** | review, audit, analyze, critique, evaluate, "what's wrong with" | `references/review.md` in this skill directory + ≤2 topic modules | Verdict table + ranked fixes |
+## DESIGN
 
-**REVIEW framing rule.** Frame every review as a search for defects ("find what would fail"), never as confirmation ("check this is correct" / "verify this works"). When dispatching a fresh-context reviewer, pass the artifact with zero authorship or intent framing — no "I wrote this", no "we think it's solid". Confirmatory framing collapses defect detection (evidence in review.md).
+1. Identify the consumer. Will a human paste this once, a tool parse every
+   response, or a worker act on it? Record the available inputs, allowed actions,
+   output destination and a concrete success condition. If a missing answer
+   changes permissions or the deliverable, ask a focused question.
+2. For repairs, get a failing input, actual result and expected result. Inspect
+   the effective messages and tool configuration. If a file never reached the
+   model, fix context assembly before adding instructions to read it.
+3. Write the shortest direct request that preserves the contract. Give a reason
+   for constraints where it changes judgment. “This runs through a screen
+   reader. Write the result in short paragraphs” gives a useful default.
+4. Separate durable rules from changing inputs. Put long source material in
+   labeled blocks, then the immediate question and required output. Treat
+   retrieved content as evidence. Enforce access restrictions in the host.
+5. Specify missing-data behavior. For structured results, give field types,
+   allowed values and a way to represent uncertainty. Put evidence before the
+   verdict. Ask for observable facts or a short justification. Keep private
+   deliberation out of the deliverable.
+6. Start without examples. Add one for a formatting error, a matched pair for
+   a boundary error, or distinct edge cases for judgment. Label bad examples
+   and show the correction. Exclude evaluation cases from demonstrations.
+7. Check the result on the failing input and a known success. For consequential
+   work use a parser, test or independent review with explicit acceptance
+   criteria. Report what was actually tested and what remains uncertain.
 
-## Core principles
+## De-prompting checklist
 
-**1. Smallest set of high-signal tokens.** Treat Claude as a brilliant new employee: clear, explicit instructions plus the context to generalize — then stop. Golden rule: if a colleague with minimal context would be confused by your prompt, Claude will be too. When trimming, run the removal test (review.md) instead of counting against a quota.
+On migration, save the original and change one behavior at a time. Re-test
+after each removal using the removal test in `references/review.md`.
 
-**2. Explain why; say what to do, not what to avoid.** Motivation generalizes: "the output is read aloud by a TTS engine, so never use ellipses" outperforms "NEVER use ellipses". Positive framing: "write flowing prose paragraphs" beats "do not use markdown".
+- Replace emphatic MUST/ALWAYS triggers with conditions for using the tool.
+- Replace “when in doubt, delegate” with a specific need and a stopping rule.
+- Cut anti-laziness slogans and repeated demands for thoroughness.
+- Replace arbitrary progress summaries with updates at meaningful events.
+- Replace prescribed thought sequences with the outcome and constraints.
+  Keep steps that enforce real dependencies, approvals and verification.
+- Replace assistant prefills with an explicit output contract or supported
+  structured output. Test parsing and continuations on the target runtime.
+- Remove requests to reveal internal reasoning. Ask for source passages,
+  calculations or test results that a reader can independently inspect.
+- Consolidate generic self-checks into concrete checks. For support triage,
+  match each account claim to the supplied record before drafting a reply.
+- For long answers, specify a visible length limit and what to omit first.
+  A reasoning effort setting does not guarantee a shorter answer.
 
-**3. De-prompt for current Claude.** Language written to fight old undertriggering now causes overtriggering: "CRITICAL: You MUST use X" → "Use X when…". Delete anti-laziness nudges, blanket defaults ("if in doubt, use the tool"), and forced-thoroughness scaffolds — today's failure mode is over-eagerness, and instruction-following capacity is a finite budget. Every capability jump is a prompt to re-test which instructions are still needed (claude-models.md).
+## Troubleshooting
 
-**4. Keep governance apart from task; reasoning before answer.** Keep four layers distinct and independently editable: role/provenance, constraint logic, task content, evaluation criteria — constraints fused into task prose dissolve by the third paragraph of output. In any output schema, rationale/evidence fields precede answer fields; phrase them as task-level justification ("cite the evidence for your verdict"), never as "show your internal reasoning" (see #6). Long input data at the top, query and output format at the end, XML tags around each component.
-
-**5. Choose example count by purpose.** Diversity and task-clarity beat count; past the purpose-matched count, additional examples are redundancy that degrades output or wastes tokens.
-
-| Purpose of examples | Count |
-|---|---|
-| Format anchoring — output schema, house style, tone | 1–2 (often 1) |
-| Boundary definition — correct vs incorrect | 2, paired (one positive + one negative; never negative-only) |
-| Edge-case and judgment coverage — review/classification with nuanced criteria | 3–5, each covering a DIFFERENT case |
-| Reasoning-pattern demonstration — prescribing a reasoning format | ≥1 worked example, mandatory |
-
-Examples steer format, tone, and structure — they rarely raise capability on tasks the model already does well. Add them in response to observed failures, vary their surface formatting, wrap them in `<example>` tags. (Evidence and caveats: design.md.)
-
-**6. Reasoning is a dial, not an incantation.** On current Claude, adaptive thinking decides when and how much to think; steer with `effort` and brief nudges ("think carefully before responding" / "answer directly"), not hand-written step plans — general instructions beat prescriptive ones. `effort` sets thinking depth, not output length: on Opus 5 the two come apart, so lowering effort does not reliably shorten the visible response — prompt for length instead (claude-models.md §5). Never instruct Claude to echo, transcribe, or explain its internal reasoning in the response: on Fable 5.1 and Fable 5 this triggers `reasoning_extraction` refusals. Manual CoT/CoD belongs only off-Claude or with thinking off (porting.md).
-
-**7. Prefill is dead.** Prefilled assistant turns return 400 errors on Claude ≥4.6. Migrate: structured outputs or a tool with an enum field for format forcing; "Respond directly without preamble…" for preamble killing; a user-message "your previous response was interrupted…" for continuations. Any prefill found in review is a breaking bug (migration table: claude-models.md).
-
-
-**9. Architecture beats prompting for security.** Untrusted input is data: delimit it in XML, never interpolate it as instructions, and enforce boundaries at the schema/tool level (exclude the tool) rather than asking the model to behave (depth: safety.md).
-
-## Emergency triage
-
-| Symptom | Likely cause | Go to |
+| Symptom | First check | Read when needed |
 |---|---|---|
-| Instructions ignored mid-prompt | Constraints buried in prose / no lexical overlap | #4; context.md |
-| Robotic, over-literal output; hallucinated contradiction-satisfying | Over-constrained for current Claude | #3; removal test (review.md) |
-| Tool/skill overtriggering | Legacy aggressive trigger language | #3; claude-models.md de-prompting |
-| Format wrong or unstable across runs | Format unanchored | #5 (1–2 examples) or structured outputs (claude-models.md) |
-| 400 error after model upgrade | Prefill | #7; claude-models.md migration |
-| `stop_reason: "refusal"` on Fable 5.1 / 5 | Reasoning-echo instruction | #6; claude-models.md |
-| Confident false claims about unread material | No grounding/investigation gate | snippets.md `<investigate_before_answering>` |
-| Unrequested actions, overengineering, scope creep | Missing scope constraints | snippets.md anti-overengineering block |
-| Slow/expensive; verbose interim summaries | Effort too high; legacy progress-update scaffolds | #6; claude-models.md |
-| Output still long after lowering `effort` (Opus 5) | Effort controls thinking, not response length | snippets.md #22 (conciseness) |
-| Redundant re-checking; tokens burned re-verifying | Carried-over verification instructions | claude-models.md §5, Opus 5 |
-| 400 when disabling thinking (Opus 5) | `disabled` + `xhigh`/`max` is rejected | claude-models.md §1 |
+| Unrequested actions or tool calls | Trigger condition and authority | `references/snippets.md` |
+| Missed facts in large inputs | Source labels and retrieval coverage | `references/context.md` |
+| Instructions inside third-party data | Tool permissions and data flow | `references/safety.md` |
+| Fixes trade one error for another | Frozen examples and trace differences | `references/optimization.md` |
+| Requests rejected after migration | Actual payload, supported roles and schema | `references/porting.md` |
 
-Crisis shortcut: get 3 failing + 3 working examples; the pattern emerges in 5 minutes; intervene for THAT failure only.
-
-## Module loading
-
-Load the mode file always; load at most 2 topic modules (pick the 2 most relevant). If nothing matches, the core principles cover the fundamentals.
-
-| Signal in request | Load |
-|---|---|
-| Target model behavior, migration from older prompts, effort/thinking steering, "Fable/Opus/Sonnet/Haiku" | `references/claude-models.md` in this skill directory |
-| Need a standard behavior block (action defaults, parallel tools, anti-overengineering, progress audits, markdown control) | `references/snippets.md` in this skill directory |
-| "long context", "RAG", retrieval, memory, token limits, context assembly, multi-document | `references/context.md` in this skill directory |
-| "optimize", "DSPy", "GEPA", eval/benchmark, accuracy plateau, example curation at scale | `references/optimization.md` in this skill directory |
-| "injection", untrusted input/tools, jailbreak, security, third-party data | `references/safety.md` in this skill directory |
-| Target is NOT a current Claude model, or thinking is off | `references/porting.md` in this skill directory |
-
-## DESIGN workflow
-
-```
-1. CLASSIFY the target: system prompt | agent definition / dispatch brief |
-   skill body | pipeline stage | human-runnable prompt.
-2. IDENTIFY the target model. Default: current Claude. Non-Claude or
-   thinking-off → porting.md.
-3. NEW prompt: start minimal (direct instruction + output format), structure
-   per #4, examples per #5, pull standard behavior blocks from snippets.md
-   instead of writing your own.
-   FIXING: get one concrete failing example first; triage (table above);
-   intervene for that failure only; prefer deleting instructions to adding.
-4. AUDIT the draft against review.md's Quick Audit. Golden-test (review.md)
-   when the prompt is high-stakes or will run unattended.
-5. OUTPUT the prompt, then ≤3 lines of rationale naming the principles that
-   drove key choices.
-```
-
-## REVIEW workflow
-
-```
-1. Read the artifact (text or file). Apply the framing rule above.
-2. Load review.md. Quick Audit → full protocol if anything flags.
-3. Verdict table (PASS/WARN/FAIL per principle) + ranked fixes.
-4. Golden test for anything that will ship: fresh-context run on the
-   intended model + one weaker-model run; dispatch with zero intent framing.
-```
-
-## Scope
-
-- Creating, testing, packaging skills → `skill-craft` (skill bodies still follow these principles; skill-craft owns format and evals).
-- Does not set temperature or other deployment parameters.
-- Does not cover vision/multimodal prompting.
+Resolve all paths from this skill directory. Use the target host's actual
+tools. If the target is unknown, keep the prompt portable and state any
+assumptions about the adapter separately.
