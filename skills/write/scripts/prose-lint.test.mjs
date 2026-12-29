@@ -166,8 +166,10 @@ test('CLI reads stdin, emits JSON, exits 0 with findings; exits non-zero on IO e
   const ok = spawnSync(runtime, [script, '-'], { input: 'We delve.', encoding: 'utf8' });
   assert.equal(ok.status, 0);
   assert.equal(JSON.parse(ok.stdout).findings[0].rule, 'kill-word');
+  assert.match(JSON.parse(ok.stdout).findings[0].message, /advisory/i);
   const text = spawnSync(runtime, [script, '--text'], { input: 'We delve.', encoding: 'utf8' });
   assert.match(text.stdout, /\[kill-word\] p1 s1 \(line 1\)/);
+  assert.match(text.stdout, /advisory/i);
   const missing = spawnSync(runtime, [script, here('./no-such-file.md')], { encoding: 'utf8' });
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /cannot read/);

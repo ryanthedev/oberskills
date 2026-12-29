@@ -149,7 +149,7 @@ function stats(values) {
   return { count: values.length, mean: round(mean), sd: round(Math.sqrt(variance)), min, max, range: max - min };
 }
 
-/** Generated inflections, so the ban list needs one entry per word. */
+/** Generated inflections, so the advisory list needs one entry per word. */
 function killWordRegex(word) {
   const stem = escapeRe(word);
   const forms = [stem, `${stem}s`, `${stem}es`, `${stem}d`, `${stem}ed`, `${stem}ing`, `${stem}ly`];
@@ -212,7 +212,7 @@ export function analyze(markdown, options = {}) {
 
       for (const word of DATA.kill_words) {
         for (const hit of sentence.matchAll(killWordRegex(word))) {
-          add('kill-word', where, `"${hit[0]}" is on the ban list`, sentence);
+          add('kill-word', where, `"${hit[0]}" is advisory — keep it when precise`, sentence);
         }
       }
       for (const phrase of DATA.kill_phrases) {
@@ -299,7 +299,7 @@ export function analyze(markdown, options = {}) {
     add('transition-budget', t.where, `formal transition "${t.opener}" is over budget (${transitions.length} used, ${transitionBudget} allowed across ${paragraphNo} paragraph${paragraphNo === 1 ? '' : 's'}): use but/and/so/still, or cut it`, t.sentence);
   });
 
-  // Surface rule 8 requires contractions; none at all, with forms available, is the tell.
+  // Conversational prose often uses contractions; none at all, with forms available, is the tell.
   if (contracted === 0) {
     uncontracted.forEach((u) => add('no-contractions', u.where, `"${u.form}" could contract, and the piece has no contractions at all`, u.sentence));
   }

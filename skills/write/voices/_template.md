@@ -1,6 +1,6 @@
 # Voice Template
 
-A voice profile bends humanized prose toward one specific person. The AI-tell removal (this skill's core rules + surface kill-list) is table stakes and runs first; the voice is the point. A piece that's merely "human" but doesn't sound like the target person has failed.
+A voice profile captures one person’s recurring choices. Treat lint suggestions as advisory and preserve the writer’s distinctive language.
 
 Voice profiles are **personal and private** — they do not live in this repo. Author one from this template, save it to your private voices directory (see the Voice router in the skill body), and the skill loads it on demand.
 
@@ -66,4 +66,4 @@ value section — the model pattern-matches cadence against these directly.>
 2. Register matches the medium (casual markers absent from a doc; present in a DM).
 3. At least one concrete specific, not a generic claim.
 4. The through-line from the one-line summary is present.
-5. No kill-list vocab, no em-dashes, contractions present, sentence length varies.
+5. Treat kill-word findings as advisory. Keep wording that fits the speaker.

@@ -1,5 +1,5 @@
 {
-  "_about": "Machine-readable lists and thresholds for prose-lint.mjs. This file is the single home of the ban list (kill_words) and the hedge, contraction, and transition lists. Every threshold quotes the sentence in the skill that states it; prose-lint.test.mjs fails when a quote no longer appears in its file, so a number cannot change in one place only. Explanations, replacements, and measured overuse rates stay in references/surface-rules.md.",
+  "_about": "Machine-readable lists and thresholds for prose-lint.mjs. This file is the single home of the advisory list (kill_words) and the hedge, contraction, and transition lists. Every threshold quotes the sentence in the skill that states it; prose-lint.test.mjs fails when a quote no longer appears in its file, so a number cannot change in one place only. Explanations, replacements, and editing guidance stay in references/surface-rules.md.",
   "thresholds": {
     "short_sentence_under_words": { "value": 5, "file": "SKILL.md", "quote": "Shortest under five words." },
     "long_sentence_over_words": { "value": 30, "file": "SKILL.md", "quote": "Longest over thirty." },
