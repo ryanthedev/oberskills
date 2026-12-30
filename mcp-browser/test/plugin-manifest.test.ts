@@ -31,7 +31,7 @@ describe("plugin.json wiring (DW-1.7)", () => {
   test("a mcp-browser mcpServers entry points at bun run …/mcp-browser/src/server.ts", () => {
     const m = manifest();
     const servers = m.mcpServers as Record<string, { command?: string; args?: string[] }>;
-    expect(servers["skill-eval"]).toBeDefined(); // existing server preserved
+    expect(servers["skill-eval"]).toBeUndefined(); // skill-eval is opt-in as of 4.0.0
     const browser = servers["mcp-browser"];
     expect(browser).toBeDefined();
     expect(browser?.command).toBe("bun");
@@ -55,14 +55,10 @@ describe("plugin.json wiring (DW-1.7)", () => {
     expect(m.hooks).toBeUndefined();
   });
 
-  test(".mcp.json contains both wrapper-launched server entries", () => {
+  test(".mcp.json registers only the default wrapper-launched browser server", () => {
     const m = mcpManifest();
     const servers = (m.mcpServers ?? {}) as Record<string, { command?: string; args?: string[] }>;
-    expect(Object.keys(servers).sort()).toEqual(["mcp-browser", "skill-eval"]);
-    expect(servers["skill-eval"]).toEqual({
-      command: "bash",
-      args: ["./scripts/start-skill-eval-mcp.sh"],
-    });
+    expect(Object.keys(servers).sort()).toEqual(["mcp-browser"]);
     expect(servers["mcp-browser"]).toEqual({
       command: "bash",
       args: ["./scripts/start-browser-mcp.sh"],
