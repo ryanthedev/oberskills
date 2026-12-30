@@ -30,8 +30,9 @@ import * as screencastStop from "../src/tools/screencast-stop.ts";
 import * as upload from "../src/tools/upload.ts";
 import * as download from "../src/tools/download.ts";
 import * as waitForText from "../src/tools/wait-for-text.ts";
-import { StorageStateSchema, GeolocationInputSchema, PermissionsInputSchema, StorageRestoreInputSchema } from "../src/types.ts";
+import { StorageStateSchema, GeolocationInputSchema, PermissionsInputSchema, StorageRestoreInputSchema, DownloadInputSchema } from "../src/types.ts";
 import { grantPermissions as adapterGrantPermissions } from "../src/adapters/puppeteer/emulation.ts";
+import { captureDownload as adapterCaptureDownload } from "../src/adapters/puppeteer/capture.ts";
 import { z } from "zod";
 
 function structured(r: { structuredContent?: Record<string, unknown> }): Record<string, unknown> {
@@ -638,12 +639,50 @@ describe("upload (DW-5.4)", () => {
 });
 
 describe("download (DW-5.4)", () => {
-  test("test_DW_5_4_download_ok: successful download returns path", async () => {
+  test("test_DW_5_4_download_ok: triggerless download returns path", async () => {
     const port = await fresh();
     port.cannedDownloadPath = "/tmp/report.csv";
     const r = await download.handler({ timeout_ms: 5000 });
     expect(r.isError).toBeUndefined();
     expect(structured(r).path).toBe("/tmp/report.csv");
+    expect(port.downloadCalls[0]).toEqual({ timeoutMs: 5000 });
+  });
+
+  test("download with ref trigger forwards ref target and returns path", async () => {
+    const port = await fresh();
+    port.setLiveRefs(["r1-1"]);
+    port.cannedDownloadPath = "/tmp/ref-download.txt";
+    const r = await download.handler({ ref: "r1-1", timeout_ms: 5000 });
+    expect(r.isError).toBeUndefined();
+    expect(structured(r).path).toBe("/tmp/ref-download.txt");
+    expect(port.downloadCalls[0]).toEqual({ target: { ref: "r1-1" }, timeoutMs: 5000 });
+  });
+
+  test("download with selector trigger forwards selector target and returns path", async () => {
+    const port = await fresh();
+    port.selectorCounts.set("a#dl", 1);
+    port.cannedDownloadPath = "/tmp/selector-download.txt";
+    const r = await download.handler({ selector: "a#dl", timeout_ms: 5000 });
+    expect(r.isError).toBeUndefined();
+    expect(structured(r).path).toBe("/tmp/selector-download.txt");
+    expect(port.downloadCalls[0]).toEqual({ target: { selector: "a#dl" }, timeoutMs: 5000 });
+  });
+
+  test("download with both ref and selector is rejected at barricade without calling port", async () => {
+    const port = await fresh();
+    const r = await download.handler({ ref: "r1-1", selector: "a#dl", timeout_ms: 5000 });
+    expect(r.isError).toBe(true);
+    expect(structured(r).code).toBe("interaction_failed");
+    expect(String(structured(r).message)).toContain("mutually exclusive");
+    expect(port.downloadCalls.length).toBe(0);
+  });
+
+  test("DownloadInputSchema preserves 30000ms default and optional ref/selector", () => {
+    const schema = z.object(DownloadInputSchema);
+    const parsed = schema.parse({});
+    expect(parsed.timeout_ms).toBe(30000);
+    expect(parsed.ref).toBeUndefined();
+    expect(parsed.selector).toBeUndefined();
   });
 
   test("test_DW_5_4_download_timeout_err: no download fires → download_timeout typed err", async () => {
@@ -655,6 +694,73 @@ describe("download (DW-5.4)", () => {
     // Message must name the timeout explicitly so caller can diagnose.
     const msg = r.content[0]?.text ?? "";
     expect(msg).toContain("1000ms");
+    expect(msg).not.toContain("trigger the download action first");
+    expect(download.description).not.toContain("AFTER calling this tool");
+  });
+
+  test("adapter captureDownload arms CDP setDownloadBehavior BEFORE running onArmed trigger", async () => {
+    const order: string[] = [];
+    let armedDownloadPath = "";
+    const fakePage: Parameters<typeof adapterCaptureDownload>[0] = {
+      createCDPSession: async () => ({
+        send: async (method, params) => {
+          order.push(`cdp:${method}`);
+          armedDownloadPath = params.downloadPath;
+        },
+        detach: async () => {
+          order.push("cdp:detach");
+        },
+      }),
+      browser: () => ({
+        target: () => ({
+          createCDPSession: async () => ({
+            send: async () => {},
+            detach: async () => {},
+          }),
+        }),
+      }),
+    };
+
+    const result = await adapterCaptureDownload(fakePage, 2000, async () => {
+      order.push("trigger:click");
+      writeFileSync(join(armedDownloadPath, "hello.txt"), "downloaded-body");
+    });
+
+    try {
+      expect(order).toEqual(["cdp:Browser.setDownloadBehavior", "trigger:click", "cdp:detach"]);
+      expect(result.path).toBe(join(armedDownloadPath, "hello.txt"));
+    } finally {
+      if (armedDownloadPath) rmSync(armedDownloadPath, { recursive: true, force: true });
+    }
+  });
+
+  test("adapter captureDownload fails without clicking when both CDP arming attempts fail", async () => {
+    let clicked = false;
+    const fakePage: Parameters<typeof adapterCaptureDownload>[0] = {
+      createCDPSession: async () => ({
+        send: async () => {
+          throw new Error("page CDP rejected");
+        },
+        detach: async () => {},
+      }),
+      browser: () => ({
+        target: () => ({
+          createCDPSession: async () => ({
+            send: async () => {
+              throw new Error("browser CDP rejected");
+            },
+            detach: async () => {},
+          }),
+        }),
+      }),
+    };
+
+    await expect(
+      adapterCaptureDownload(fakePage, 1000, async () => {
+        clicked = true;
+      }),
+    ).rejects.toThrow("failed to arm download capture");
+    expect(clicked).toBe(false);
   });
 });
 

@@ -28,6 +28,7 @@ import puppeteer, {
 import { BrowserError } from "../../core/errors.ts";
 import type {
   BrowserPort,
+  CaptureDownloadOpts,
   CollectOpts,
   CollectResult,
   ConnectionInfo,
@@ -66,7 +67,7 @@ import type {
 import type { HarPort } from "../../core/har-port.ts";
 import { writePayload } from "../../lib/payload.ts";
 import { TraceController } from "./tracing.ts";
-import { NetworkController } from "./network.ts";
+import { NetworkLifecycle, type NetworkController } from "./network.ts";
 import { runLighthouse } from "./lighthouse.ts";
 import {
   FIND_DIALOG_JS,
@@ -125,6 +126,7 @@ export class PuppeteerConnectionManager implements BrowserPort {
       // Reuse the already-running Chrome we launched rather than spawning a second.
       const tabs = await this.collectTabs();
       this.ensureActive(tabs);
+      if (this.activeTabId !== null) await this.activeNetwork();
       return { mode: "launch", wsEndpoint: this.browser.wsEndpoint(), reused: true, tabCount: tabs.length };
     }
 
@@ -169,6 +171,7 @@ export class PuppeteerConnectionManager implements BrowserPort {
 
     const tabs = await this.collectTabs();
     this.ensureActive(tabs);
+    if (this.activeTabId !== null) await this.activeNetwork();
     return { mode: opts.mode, wsEndpoint: this.browser.wsEndpoint(), reused: false, tabCount: tabs.length };
   }
 
@@ -186,13 +189,7 @@ export class PuppeteerConnectionManager implements BrowserPort {
   async disconnect(): Promise<void> {
     // P4 teardown: disarm interception + listeners so nothing leaks into a later
     // session (DW-4.4). Best-effort — the page may already be gone.
-    try {
-      if (this.network) await this.network.disable();
-    } catch {
-      // page/connection gone — state is reset below regardless.
-    }
-    this.network = null;
-    this.networkPage = null;
+    await this.network.disable();
     this.trace = null;
     if (this.browser === null) return;
     const browser = this.browser;
@@ -220,10 +217,11 @@ export class PuppeteerConnectionManager implements BrowserPort {
       const id = this.pageId(page);
       out.push({ tabId: id, url: page.url(), title: await safeTitle(page), active: id === this.activeTabId });
     }
-    if (this.activeTabId !== null && !out.some((t) => t.active) && out[0]) {
-      // Active page vanished externally — repair bookkeeping.
+    if (this.activeTabId !== null && !out.some((t) => t.active) && out[0] && pages[0]) {
+      // Active page vanished externally — repair bookkeeping and rebind network capture.
       this.activeTabId = out[0].tabId;
       out[0].active = true;
+      await this.bindNetworkToPage(pages[0]);
     }
     return out;
   }
@@ -231,9 +229,10 @@ export class PuppeteerConnectionManager implements BrowserPort {
   async newTab(url?: string): Promise<TabInfo> {
     const browser = this.requireBrowser();
     const page = await browser.newPage();
-    if (url) await page.goto(url);
     const id = this.pageId(page);
     this.activeTabId = id;
+    await this.bindNetworkToPage(page);
+    if (url) await page.goto(url);
     return { tabId: id, url: page.url(), title: await safeTitle(page), active: true };
   }
 
@@ -241,16 +240,20 @@ export class PuppeteerConnectionManager implements BrowserPort {
     const page = await this.findPage(tabId);
     await page.bringToFront();
     this.activeTabId = tabId;
+    await this.bindNetworkToPage(page);
     return { tabId, url: page.url(), title: await safeTitle(page), active: true };
   }
 
   async closeTab(tabId: string): Promise<void> {
     const page = await this.findPage(tabId);
     const wasActive = this.activeTabId === tabId;
+    await this.network.unbindIfPage(page);
     await page.close();
     if (wasActive) {
       const pages = await this.requireBrowser().pages();
-      this.activeTabId = pages[0] ? this.pageId(pages[0]) : null;
+      const next = pages[0];
+      this.activeTabId = next ? this.pageId(next) : null;
+      if (next) await this.bindNetworkToPage(next);
     }
   }
 
@@ -650,10 +653,8 @@ export class PuppeteerConnectionManager implements BrowserPort {
 
   /** Trace lifecycle controller, bound to the active page (lazily created). */
   private trace: TraceController | null = null;
-  /** Network capture + interception controller, bound to the active page. */
-  private network: NetworkController | null = null;
-  /** The page the network controller is bound to (rebind on tab switch). */
-  private networkPage: Page | null = null;
+  /** Serialized network capture + route interception lifecycle across active tabs. */
+  private readonly network = new NetworkLifecycle();
 
   async startTrace(opts?: TraceOpts): Promise<void> {
     const page = await this.activePage();
@@ -666,10 +667,8 @@ export class PuppeteerConnectionManager implements BrowserPort {
       throw new BrowserError("no_trace_running", "no performance trace is running", "call browser_performance_start_trace first");
     }
     const buf = await this.trace.stop();
-    const written = await writePayload(buf, { ext: "json" });
-    // Trace is always above threshold in practice, but force a path for the contract.
-    const path = written.written ? written.path : await forceWrite(buf);
-    return { tracePath: path, bytes: written.bytes };
+    const written = await writePayload(buf, { ext: "json", force: true });
+    return { tracePath: written.path, bytes: written.bytes };
   }
 
   async analyzeInsight(metric: InsightMetric): Promise<InsightResult> {
@@ -689,9 +688,8 @@ export class PuppeteerConnectionManager implements BrowserPort {
       throw new BrowserError("lighthouse_failed", "could not determine the Chrome debugging port", "launch Chrome with a debugging port, or attach via browser_url");
     }
     const res = await runLighthouse(url, debugPort, opts.categories);
-    const written = await writePayload(res.reportJson, { ext: "json" });
-    const reportPath = written.written ? written.path : await forceWrite(res.reportJson);
-    return { scores: res.scores, reportPath };
+    const written = await writePayload(res.reportJson, { ext: "json", force: true });
+    return { scores: res.scores, reportPath: written.path };
   }
 
   async exportHar(har: HarPort): Promise<HarExportResult> {
@@ -702,13 +700,13 @@ export class PuppeteerConnectionManager implements BrowserPort {
   }
 
   async setRoutes(rules: RouteRule[]): Promise<void> {
-    const net = await this.activeNetwork();
-    await net.setRoutes(rules);
+    const page = await this.activePage();
+    await this.network.setRoutes(page, rules);
   }
 
   async clearRoutes(): Promise<void> {
     // Recovery primitive: safe even if no network controller exists yet.
-    if (this.network) await this.network.clearRoutes();
+    await this.network.clearRoutes();
   }
 
   async emulateConditions(opts: EmulateConditionsOpts): Promise<void> {
@@ -735,9 +733,8 @@ export class PuppeteerConnectionManager implements BrowserPort {
     const page = await this.activePage();
     const state = await captureStorageState(page);
     const json = JSON.stringify(state);
-    const written = await writePayload(Buffer.from(json), { ext: "json" });
-    const path = written.written ? written.path : await forceWrite(Buffer.from(json));
-    return { path };
+    const written = await writePayload(Buffer.from(json), { ext: "json", force: true });
+    return { path: written.path };
   }
 
   async restoreStorageState(state: StorageState): Promise<{ restored: string[]; skipped: string[] }> {
@@ -763,9 +760,8 @@ export class PuppeteerConnectionManager implements BrowserPort {
   async printPdf(opts?: PdfOpts): Promise<{ path: string }> {
     const page = await this.activePage();
     const pdfBytes = await printPdf(page, opts);
-    const written = await writePayload(pdfBytes, { ext: "pdf" });
-    const path = written.written ? written.path : await forceWrite(pdfBytes);
-    return { path };
+    const written = await writePayload(pdfBytes, { ext: "pdf", force: true });
+    return { path: written.path };
   }
 
   async startScreencast(): Promise<void> {
@@ -790,9 +786,15 @@ export class PuppeteerConnectionManager implements BrowserPort {
     await uploadFile(page, resolved, filePath);
   }
 
-  async captureDownload(opts?: { timeoutMs?: number }): Promise<{ path: string }> {
+  async captureDownload(opts?: CaptureDownloadOpts): Promise<{ path: string }> {
     const page = await this.activePage();
-    return captureDownload(page, opts?.timeoutMs ?? 30000);
+    const resolved = opts?.target ? await resolveOnPage(page, this.refs, opts.target) : undefined;
+    const onArmed = resolved
+      ? async () => {
+          await executeAction(page, this.refs, "click", resolved, undefined);
+        }
+      : undefined;
+    return captureDownload(page, opts?.timeoutMs ?? 30000, onArmed);
   }
 
   async waitForText(opts: WaitForTextOpts): Promise<void> {
@@ -803,14 +805,12 @@ export class PuppeteerConnectionManager implements BrowserPort {
   /** Get (or create + start capturing on) the network controller for the active page. */
   private async activeNetwork(): Promise<NetworkController> {
     const page = await this.activePage();
-    if (this.network === null || this.networkPage !== page) {
-      // Tab switched or first use — tear down the old controller, bind a new one.
-      if (this.network) await this.network.disable().catch(() => {});
-      this.network = new NetworkController(page);
-      this.networkPage = page;
-      await this.network.startCapture();
-    }
-    return this.network;
+    return this.bindNetworkToPage(page);
+  }
+
+  /** Bind NetworkController to `page` (serialized; preserves armed routes across tab changes). */
+  private bindNetworkToPage(page: Page): Promise<NetworkController> {
+    return this.network.bind(page);
   }
 
   // --- internals -----------------------------------------------------------
@@ -877,20 +877,6 @@ async function safeTitle(page: Page): Promise<string> {
   } catch {
     return "";
   }
-}
-
-/**
- * Force a payload to disk even when below the writePayload threshold. Traces and
- * Lighthouse reports must always be a FILE (never inlined into a tool result) per
- * the anti-context discipline — so we write directly when writePayload inlined.
- */
-async function forceWrite(data: Buffer | string): Promise<string> {
-  const { writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const path = join(tmpdir(), `browser-mcp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`);
-  await writeFile(path, data);
-  return path;
 }
 
 /** Extract the numeric port from a ws://host:port/... endpoint, or null. */

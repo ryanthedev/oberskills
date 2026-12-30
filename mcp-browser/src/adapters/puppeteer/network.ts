@@ -10,10 +10,45 @@
  * Both arm against a puppeteer Page and tear down cleanly: disable() removes the
  * listeners and request interception so nothing leaks into a later session.
  */
-import type { HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
 import type { HarEntry } from "../../core/har-port.ts";
 import type { RouteRule } from "../../core/browser-port.ts";
 import { RESPONSE_BODY_MAX_BYTES } from "../../types.ts";
+
+/** Narrow structural subsets of Puppeteer HTTPRequest/HTTPResponse/Page used by NetworkController. */
+export type CapturedHttpRequest = {
+  method(): string;
+  url(): string;
+  headers(): Record<string, string>;
+  postData(): string | undefined;
+  continue(): Promise<void>;
+  abort(): Promise<void>;
+  respond(response: {
+    status?: number;
+    contentType?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  }): Promise<void>;
+};
+
+export type CapturedHttpResponse = {
+  request(): CapturedHttpRequest;
+  status(): number;
+  statusText(): string;
+  headers(): Record<string, string>;
+  buffer(): Promise<Buffer>;
+};
+
+export type NetworkPageEvents = {
+  request: CapturedHttpRequest;
+  response: CapturedHttpResponse;
+  requestfailed: CapturedHttpRequest;
+};
+
+export type NetworkPage = {
+  on<K extends keyof NetworkPageEvents>(event: K, listener: (payload: NetworkPageEvents[K]) => void): unknown;
+  off<K extends keyof NetworkPageEvents>(event: K, listener: (payload: NetworkPageEvents[K]) => void): unknown;
+  setRequestInterception(value: boolean): Promise<void>;
+};
 
 type CapturedRequest = {
   method: string;
@@ -52,21 +87,21 @@ export class NetworkController {
   private rules: RouteRule[] = [];
   private intercepting = false;
   private capturing = false;
-  private readonly byReqId = new WeakMap<HTTPRequest, CapturedRequest>();
+  private readonly byReqId = new WeakMap<CapturedHttpRequest, CapturedRequest>();
 
   /** The bound listeners, retained so disable() can remove exactly them. */
-  private onRequest?: (req: HTTPRequest) => void;
-  private onResponse?: (res: HTTPResponse) => Promise<void>;
-  private onFailed?: (req: HTTPRequest) => void;
+  private onRequest?: (req: CapturedHttpRequest) => void;
+  private onResponse?: (res: CapturedHttpResponse) => Promise<void>;
+  private onFailed?: (req: CapturedHttpRequest) => void;
 
-  constructor(private readonly page: Page) {}
+  constructor(private readonly page: NetworkPage) {}
 
   /** Begin capturing traffic into the buffer (idempotent). */
   async startCapture(): Promise<void> {
     if (this.capturing) return;
     this.capturing = true;
 
-    this.onRequest = (req: HTTPRequest): void => {
+    this.onRequest = (req: CapturedHttpRequest): void => {
       const entry: CapturedRequest = {
         method: req.method(),
         url: req.url(),
@@ -80,7 +115,7 @@ export class NetworkController {
       if (this.intercepting) void this.applyRules(req);
     };
 
-    this.onResponse = async (res: HTTPResponse): Promise<void> => {
+    this.onResponse = async (res: CapturedHttpResponse): Promise<void> => {
       const entry = this.byReqId.get(res.request());
       if (!entry) return;
       entry.status = res.status();
@@ -97,7 +132,7 @@ export class NetworkController {
       }
     };
 
-    this.onFailed = (req: HTTPRequest): void => {
+    this.onFailed = (req: CapturedHttpRequest): void => {
       const entry = this.byReqId.get(req);
       if (entry) entry.failed = true;
     };
@@ -132,7 +167,7 @@ export class NetworkController {
   }
 
   /** Apply the rule list as DATA to one intercepted request. */
-  private async applyRules(req: HTTPRequest): Promise<void> {
+  private async applyRules(req: CapturedHttpRequest): Promise<void> {
     const rule = this.rules.find((r) => matchUrl(req.url(), r.urlPattern));
     if (!rule) {
       await safeContinue(req);
@@ -217,10 +252,103 @@ function matchUrl(url: string, pattern: string): boolean {
   return url.includes(pattern);
 }
 
-async function safeContinue(req: HTTPRequest): Promise<void> {
+async function safeContinue(req: CapturedHttpRequest): Promise<void> {
   try {
     await req.continue();
   } catch {
     // Already handled or page gone — nothing to recover.
+  }
+}
+
+/**
+ * Serialized active-page network lifecycle manager.
+ * Guarantees:
+ *  - Concurrent bind/rebind/teardown calls are serialized so no orphan or duplicate
+ *    listeners are ever left behind.
+ *  - Armed browser_route rules survive tab switches (newTab, selectTab, closeTab)
+ *    by re-arming on the newly bound active page.
+ *  - clearRoutes() disarms routes on the active page and clears saved rules.
+ *  - disable() tears down listeners and clears saved rules so nothing leaks across sessions.
+ */
+export class NetworkLifecycle {
+  private controller: NetworkController | null = null;
+  private boundPage: NetworkPage | null = null;
+  private armedRoutes: RouteRule[] = [];
+  private lock: Promise<void> = Promise.resolve();
+
+  private serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.lock.then(fn, fn);
+    this.lock = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  /** Bind capture (and any armed routes) to `page`, tearing down any prior page's controller. */
+  bind(page: NetworkPage): Promise<NetworkController> {
+    return this.serialize(() => this.bindUnlocked(page));
+  }
+
+  private async bindUnlocked(page: NetworkPage): Promise<NetworkController> {
+    if (this.controller !== null && this.boundPage === page) {
+      return this.controller;
+    }
+    if (this.controller) {
+      await this.controller.disable().catch(() => {});
+      this.controller = null;
+      this.boundPage = null;
+    }
+    const next = new NetworkController(page);
+    await next.startCapture();
+    if (this.armedRoutes.length > 0) {
+      await next.setRoutes(this.armedRoutes);
+    }
+    this.controller = next;
+    this.boundPage = page;
+    return next;
+  }
+
+  /** Arm routes on `page` (binding it if needed) and remember them across tab changes. */
+  setRoutes(page: NetworkPage, rules: RouteRule[]): Promise<void> {
+    const copy = [...rules];
+    return this.serialize(async () => {
+      const ctrl = await this.bindUnlocked(page);
+      await ctrl.setRoutes(copy);
+      this.armedRoutes = copy;
+    });
+  }
+
+  /** Disarm routes on the bound page and forget saved rules. */
+  clearRoutes(): Promise<void> {
+    return this.serialize(async () => {
+      this.armedRoutes = [];
+      if (this.controller) await this.controller.clearRoutes();
+    });
+  }
+
+  /** Tear down the controller if it is currently bound to `page` (e.g. before closing a tab). */
+  unbindIfPage(page: NetworkPage): Promise<void> {
+    return this.serialize(async () => {
+      if (this.controller && this.boundPage === page) {
+        await this.controller.disable().catch(() => {});
+        this.controller = null;
+        this.boundPage = null;
+      }
+    });
+  }
+
+  /** Full teardown on disconnect: disable listeners/interception and clear saved routes. */
+  disable(): Promise<void> {
+    return this.serialize(async () => {
+      this.armedRoutes = [];
+      try {
+        if (this.controller) await this.controller.disable();
+      } catch {
+        // page/connection gone — state is reset below regardless.
+      }
+      this.controller = null;
+      this.boundPage = null;
+    });
   }
 }

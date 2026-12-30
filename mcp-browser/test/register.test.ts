@@ -64,13 +64,13 @@ describe("register (DW-1.1 / DW-1.6)", () => {
         "browser_geolocation",
         "browser_permissions",
         "browser_pdf",
-        "browser_screencast_start",
-        "browser_screencast_stop",
         "browser_upload",
         "browser_download",
         "browser_wait_for_text",
       ].sort(),
     );
+    expect(names).not.toContain("browser_screencast_start");
+    expect(names).not.toContain("browser_screencast_stop");
     for (const t of TOOLS) {
       expect(typeof t.title).toBe("string");
       expect(t.title.length).toBeGreaterThan(0);
@@ -138,5 +138,7 @@ describe("server INSTRUCTIONS (DW-1.5)", () => {
     for (const toolName of TOOLS.map((t) => t.name)) {
       expect(INSTRUCTIONS).toContain(toolName);
     }
+    expect(INSTRUCTIONS).not.toContain("browser_screencast_start");
+    expect(INSTRUCTIONS).not.toContain("browser_screencast_stop");
   });
 });

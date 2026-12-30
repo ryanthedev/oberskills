@@ -17,7 +17,7 @@
  * PDF: uses CDP Page.printToPDF via createCDPSession(). Returns the raw bytes
  * (caller routes through writePayload).
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "puppeteer-core";
@@ -131,64 +131,110 @@ export async function uploadFile(
   await handle.uploadFile(filePath);
 }
 
+export type DownloadCdpSession = {
+  send(
+    method: "Browser.setDownloadBehavior",
+    params: { behavior: "allow"; downloadPath: string },
+  ): Promise<unknown>;
+  detach(): Promise<void>;
+};
+
+export type DownloadCapablePage = {
+  createCDPSession(): Promise<DownloadCdpSession>;
+  browser(): {
+    target(): {
+      createCDPSession(): Promise<DownloadCdpSession>;
+    };
+  };
+};
+
 /**
- * Arm download capture and wait for a file to appear in a temp download dir.
- * Uses CDP Browser.setDownloadBehavior to redirect downloads to a temp dir,
- * then polls for a file to appear within timeoutMs.
- * Throws download_timeout when no file appears within the timeout.
+ * Arm download capture, optionally run a trigger callback (e.g. clicking a
+ * resolved ref/selector) AFTER capture is armed, and wait for a completed file
+ * to appear in a unique temp download dir within timeoutMs.
+ * Uses CDP Browser.setDownloadBehavior to redirect downloads to the temp dir,
+ * then polls for a completed file within timeoutMs.
+ * Throws interaction_failed if download capture cannot be armed (before running
+ * any trigger), or download_timeout when no file appears within the timeout.
  */
 export async function captureDownload(
-  page: Page,
+  page: DownloadCapablePage,
   timeoutMs: number,
+  onArmed?: () => Promise<void>,
 ): Promise<{ path: string }> {
-  const downloadDir = join(tmpdir(), `browser-mcp-download-${Date.now()}`);
+  const downloadDir = mkdtempSync(join(tmpdir(), "browser-mcp-download-"));
 
-  // CDP: redirect downloads to our temp dir.
+  // CDP: redirect downloads to our temp dir BEFORE triggering any click.
   const cdp = await page.createCDPSession();
   try {
-    await cdp.send("Browser.setDownloadBehavior", {
-      behavior: "allow",
-      downloadPath: downloadDir,
-    });
-  } catch {
-    // Older CDP protocol may not support this — fall back to browser-level.
+    let armed = false;
+    let armError: unknown;
     try {
-      const browser = page.browser();
-      await (browser as unknown as { _connection?: { send: (method: string, params: unknown) => Promise<unknown> } })._connection?.send("Browser.setDownloadBehavior", {
+      await cdp.send("Browser.setDownloadBehavior", {
         behavior: "allow",
         downloadPath: downloadDir,
       });
-    } catch {
-      // best effort
-    }
-  }
-
-  // Poll for a completed download file in the download dir.
-  const deadline = Date.now() + timeoutMs;
-  let filePath: string | null = null;
-
-  while (Date.now() < deadline) {
-    if (existsSync(downloadDir)) {
-      const files = readdirSync(downloadDir).filter((f) => !f.endsWith(".crdownload") && !f.endsWith(".tmp"));
-      if (files.length > 0 && files[0]) {
-        filePath = join(downloadDir, files[0]);
-        break;
+      armed = true;
+    } catch (pageErr) {
+      armError = pageErr;
+      // Older or browser-scoped CDP protocol — fall back to browser target session.
+      try {
+        const browserCdp = await page.browser().target().createCDPSession();
+        try {
+          await browserCdp.send("Browser.setDownloadBehavior", {
+            behavior: "allow",
+            downloadPath: downloadDir,
+          });
+          armed = true;
+        } finally {
+          await browserCdp.detach().catch(() => {});
+        }
+      } catch (browserErr) {
+        armError = browserErr;
       }
     }
-    await new Promise<void>((r) => setTimeout(r, 250));
+
+    if (!armed) {
+      throw new BrowserError(
+        "interaction_failed",
+        `failed to arm download capture: ${armError instanceof Error ? armError.message : String(armError)}`,
+        "verify the browser connection is alive and supports CDP Browser.setDownloadBehavior before retrying",
+      );
+    }
+
+    if (onArmed) {
+      await onArmed();
+    }
+
+    // Poll for a completed download file in the download dir.
+    const deadline = Date.now() + timeoutMs;
+    let filePath: string | null = null;
+
+    while (Date.now() < deadline) {
+      if (existsSync(downloadDir)) {
+        const files = readdirSync(downloadDir).filter(
+          (f) => !f.endsWith(".crdownload") && !f.endsWith(".tmp"),
+        );
+        if (files.length > 0 && files[0]) {
+          filePath = join(downloadDir, files[0]);
+          break;
+        }
+      }
+      await new Promise<void>((r) => setTimeout(r, 100));
+    }
+
+    if (filePath === null) {
+      throw new BrowserError(
+        "download_timeout",
+        `no download completed within ${timeoutMs}ms`,
+        "pass ref or selector to browser_download so capture is armed before clicking, or increase timeout_ms",
+      );
+    }
+
+    return { path: filePath };
+  } finally {
+    await cdp.detach().catch(() => {});
   }
-
-  await cdp.detach().catch(() => {});
-
-  if (filePath === null) {
-    throw new BrowserError(
-      "download_timeout",
-      `no download completed within ${timeoutMs}ms`,
-      "trigger the download action first (click a download link/button), then call browser_download",
-    );
-  }
-
-  return { path: filePath };
 }
 
 /**

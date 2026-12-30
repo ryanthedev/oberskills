@@ -26,119 +26,75 @@ when_to_use: >-
 
 # browser
 
-Persistent Chrome/CDP control via puppeteer-core. The primary interaction model
-is snapshot → stable ref → action. Selectors and coordinates are fallbacks only.
-Output size decides where a read lands: at or above the server's inline
-threshold (`PAYLOAD_THRESHOLD_BYTES` in `mcp-browser/src/lib/payload.ts`) the
-payload is written to a temp file and the tool returns the path; below it the
-payload comes back inline with `written: false` and no path. Handle both cases —
-see `references/interaction.md` in this skill directory for the per-tool result
-fields. Screenshots, PDFs, traces, HAR, Lighthouse reports, and saved storage
-state are always files, however small.
+Persistent Chrome/CDP control through `mcp-browser`. Use the snapshot → ref →
+action loop as the primary workflow; treat CSS selectors and viewport
+coordinates as fallbacks. For error codes, targeting edge cases, and
+non-obvious tool quirks, see [references/quirks-and-errors.md](references/quirks-and-errors.md).
 
-## Prerequisites
+## Connection and recovery
 
-Call `browser_connect` before any other tool. Mode `launch` spawns (or reuses)
-a Chrome process, headless unless `headless=false`; mode `attach` connects to a
-running Chrome via `browser_url` or `ws_endpoint`.
+Call `browser_connect` before any other tool: `mode="launch"` spawns or reuses
+a managed Chrome (`headless=true` by default), and `mode="attach"` connects to
+an existing Chrome via `browser_url` or `ws_endpoint`.
 
-A launched Chrome closes when the server exits, or after 10 minutes with no
-browser tool call (`BROWSER_MCP_IDLE_MINUTES`; `0` disables). The next tool
-then returns `browser_idle_closed`: call `browser_connect` again and
-re-navigate, since tabs, cookies, and refs are gone. An attached Chrome is
-never closed, only detached.
+A launched Chrome closes on server exit or after 10 idle minutes
+(`BROWSER_MCP_IDLE_MINUTES`; `0` disables). If a call returns
+`browser_idle_closed` or `connection_lost`, call `browser_connect` again and
+re-navigate—tabs, cookies, and refs from the closed session are gone. An
+attached Chrome is only detached, never closed.
 
-## Primary loop: snapshot → ref → act
+## Snapshot, refs, and actions
 
-```
-browser_snapshot          → returns compact AX tree; every interactive node carries a stable ref id
-browser_click(ref=...)    → act on the ref (also: browser_type, browser_hover, browser_select, browser_fill_form, browser_press_key, browser_drag)
-browser_snapshot          → verify the new state
-```
+1. Run `browser_snapshot` to get the accessibility tree and stable `ref` ids for
+   interactive elements.
+2. Act using `ref` (`browser_click`, `browser_type`, `browser_fill_form`,
+   `browser_select`, `browser_hover`, `browser_press_key`, `browser_drag`,
+   `browser_upload`).
+3. Re-snapshot after navigation or DOM updates to verify state and mint fresh
+   refs.
 
-Refs last until the next `browser_snapshot`, which invalidates every earlier ref.
-Re-snapshot after navigation or DOM changes. `stale_ref` means the ref predates
-the current snapshot or its element left the DOM; `interaction_failed` means the
-element resolved but the action itself failed (hidden, no layout box, re-rendered
-mid-action). Both recover the same way: take a new snapshot and retry.
-Selector/coordinate targeting is the fallback when a ref is unavailable; a
-selector must resolve to exactly one element (refinements and `ambiguous_match`
-in `references/interaction.md` in this skill directory).
+Every `browser_snapshot` invalidates prior refs. On `stale_ref` or
+`interaction_failed`, take a new snapshot and retry. When falling back to a CSS
+`selector`, it must match one element (refine with `nth`, `match_text`,
+`visible`, or `pierce`).
 
-## Screenshot, DOM, and AX — route to a subagent when available
+## Navigation, waiting, and downloads
 
-Screenshots, DOM trees, and accessibility trees usually run far past the inline
-threshold, and a full-page capture can be very large. Loading them directly
-bloats the main context. Use the host's subagent tool when available: dispatch
-a small reviewer that reads the file path and returns a text summary, so the
-artifact never enters this conversation. If the host has no subagent surface,
-summarize inline only when the artifact is small enough; otherwise use local
-deterministic tools or ask how to proceed.
+`browser_navigate` permits `http:` and `https:` by default (`allow_internal=true`
+adds `file:` and `about:`; `javascript:` and other schemes stay blocked) and
+**already waits for page `load`**. Do not follow `browser_navigate` with
+`browser_wait(strategy="navigation")`. Reserve `strategy="navigation"` for an
+expected navigation triggered by an interaction. For dynamic or client-rendered
+content, wait with `browser_wait(strategy="selector")` or
+`browser_wait_for_text`.
 
-One read may not cover a large artifact. Shrink it at capture time first —
-`selector` on `browser_screenshot` and `browser_dom`, `max_depth`/`max_nodes` on
-`browser_snapshot` — and check `bytes` (and a screenshot's `width`/`height`,
-which drive image read cost) before dispatching. For a file that is still large,
-tell the reviewer to search it or read it in chunks rather than assume a single
-read saw the whole thing.
+For file downloads, pass `ref` or `selector` (mutually exclusive) to
+`browser_download`. The server arms CDP download capture before clicking the
+resolved trigger and returns the completed file path in the same call. Omit
+both targets only when waiting for an externally initiated download.
 
-Claude Code dispatch shape (other hosts: see Compatibility below):
+## Payloads, screenshots, and privacy
 
-```
-Dispatch Agent:
-  model: haiku
-  description: "browser: analyze [screenshot|dom|accessibility]"
-  prompt: |
-    The browser tool wrote an artifact to: <PATH>
-    Read that file with the Read tool. If it is too large for one read,
-    search it or read it in chunks until the question is answered.
-    Return a concise text summary: what the page shows, key elements,
-    errors or state, and the specific answer to: <USER_QUESTION>
-    Return text only — no raw HTML, JSON, or image data.
-```
+Read tools return data inline (`written: false`, no file) below the server's
+inline threshold (`PAYLOAD_THRESHOLD_BYTES` in `mcp-browser/src/lib/payload.ts`),
+and write to a unique temp file (`written: true`, returning its path) at or
+above it. Screenshots, PDFs, traces, HAR files, Lighthouse reports, and saved
+storage state are always written to files.
 
-Tools that produce large artifacts: `browser_screenshot`, `browser_dom`,
-`browser_accessibility`, `browser_export_har`, `browser_performance_stop_trace`,
-`browser_pdf`. Pass the returned path to a subagent for reading when available.
+Shrink captures at the source first: pass `selector` to `browser_screenshot`
+and `browser_dom`, or `max_depth`/`max_nodes` to `browser_snapshot`.
 
-## Navigation and waiting
+- **Screenshots:** Multimodal hosts should inspect element-scoped screenshots
+  directly rather than offloading images.
+- **Large text artifacts:** Optional offloading to a helper or subagent should
+  be limited to large DOM HTML, accessibility JSON, HAR text summaries, or PDF
+  text extracts. Analyze performance traces with `browser_analyze_insight`
+  instead of reading raw trace JSON.
+- **Sensitive data:** Remove cookies, authorization headers, tokens, and PII
+  before sharing any extract. Never delegate raw credentialed HAR or
+  storage-state files by default; pass the saved path directly to
+  `browser_storage_state_restore` so credentials stay out of conversation
+  context.
 
-`browser_navigate` accepts http/https by default. `allow_internal=true` also
-permits `file:` and `about:` URLs (a local HTML file, `about:blank`);
-`javascript:` and every other scheme stay blocked (`blocked_url`) regardless.
-After navigation, use `browser_wait`
-(strategy `navigation` or `selector`) to confirm the page settled before
-interacting. For text-triggered flows use `browser_wait_for_text`.
-
-## Tool surface by group
-
-Full parameter details in the references below. Load the relevant one when
-planning work in that group.
-
-| Group | Reference |
-|---|---|
-| Snapshot + refs interaction · Navigation · Read + extract | `references/interaction.md` in this skill directory |
-| Performance · Lighthouse · HAR · Network routing · Throttling | `references/perf-network.md` in this skill directory |
-| Storage · Device emulation · Geolocation · Capture (PDF / screencast / upload / download) | `references/storage-capture.md` in this skill directory |
-
-## Payload discipline
-
-| Artifact | Where it lives | In main context? |
-|---|---|---|
-| Screenshot PNG | file path from `browser_screenshot` | Prefer subagent; inline only if small enough |
-| DOM HTML | file path from `browser_dom` | Prefer subagent; inline only if small enough |
-| AX tree JSON | file path from `browser_accessibility` | Prefer subagent; inline only if small enough |
-| HAR file | file path from `browser_export_har` | Prefer subagent; inline only if small enough |
-| Performance trace | file path from `browser_performance_stop_trace` | No — analyze via `browser_analyze_insight` |
-| PDF | file path from `browser_pdf` | Prefer subagent; inline only if small enough |
-| Subagent text summary | returned text | Yes |
-| Sub-threshold output (`written: false`, no path) | inlined in result | Yes |
-
-## Compatibility
-
-Tool names here are the server's short names (`browser_click`, `browser_snapshot`, …).
-Claude Code exposes them under its plugin-prefixed MCP naming; on Codex or another
-host, use that host's equivalent name for the same mcp-browser tool. The dispatch
-block above is Claude Code's shape, including its `model` value: elsewhere,
-substitute the host's subagent call with a small, cheap model, or read the artifact
-inline when the host has no subagent surface and the artifact is small enough.
+Tool names above use the server's short names (`browser_click`, etc.); use your
+host's prefixed name if it namespaces MCP tools.

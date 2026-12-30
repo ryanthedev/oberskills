@@ -50,13 +50,11 @@ import * as emulateDevice from "./tools/emulate-device.ts";
 import * as geolocation from "./tools/geolocation.ts";
 import * as permissions from "./tools/permissions.ts";
 import * as pdf from "./tools/pdf.ts";
-import * as screencastStart from "./tools/screencast-start.ts";
-import * as screencastStop from "./tools/screencast-stop.ts";
 import * as upload from "./tools/upload.ts";
 import * as download from "./tools/download.ts";
 import * as waitForText from "./tools/wait-for-text.ts";
 
-export const INSTRUCTIONS = `Persistent Chrome/CDP control via puppeteer-core, in a hexagonal architecture (40 tools).
+export const INSTRUCTIONS = `Persistent Chrome/CDP control via puppeteer-core, in a hexagonal architecture (38 tools).
 
 Connect & tabs: browser_connect (mode=launch spawns/reuses a Chrome via executable_path/channel; mode=attach
   connects via exactly one of browser_url / ws_endpoint — run this first), browser_tabs (list/new/select/close).
@@ -82,7 +80,7 @@ Performance / network: browser_performance_start_trace, browser_performance_stop
 Storage / emulation / capture: browser_storage, browser_storage_state_save, browser_storage_state_restore
   (pass the saved file's path — the server reads it, so credentials stay out of the conversation),
   browser_emulate_device, browser_geolocation, browser_permissions (an empty list clears all overrides),
-  browser_screencast_start, browser_screencast_stop, browser_upload, browser_download.
+  browser_upload, browser_download.
 
 All tools return a structured {code,message,suggestion} error (never a thrown exception) on bad input or a lost
 connection. The connection is held across calls, but a launched Chrome is closed when the server exits or after
@@ -177,8 +175,6 @@ export const TOOLS: RegisteredTool[] = [
   defineTool(geolocation),
   defineTool(permissions),
   defineTool(pdf),
-  defineTool(screencastStart),
-  defineTool(screencastStop),
   defineTool(upload),
   defineTool(download),
   defineTool(waitForText),

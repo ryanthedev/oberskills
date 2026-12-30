@@ -324,7 +324,7 @@ describe("collect spill routing (DW-1.3)", () => {
   test("test_DW_1_3_collect_spills_large_items: items >= threshold spill to /tmp, path+preview returned, raw items absent", async () => {
     const port = await fresh();
     port.cannedCollect = {
-      items: Array.from({ length: 200 }, (_, i) => `section-${i}-` + "y".repeat(30)),
+      items: Array.from({ length: 500 }, (_, i) => `section-${i}-` + "y".repeat(30)),
       nothingExpandable: false,
     };
     const r = await collect.handler(collectArgs);
@@ -336,7 +336,7 @@ describe("collect spill routing (DW-1.3)", () => {
     expect(typeof s.preview).toBe("string");
     expect(s.items).toBeUndefined();
     // count / nothing_expandable are ALWAYS inline, even when items spill.
-    expect(s.count).toBe(200);
+    expect(s.count).toBe(500);
     expect(s.nothing_expandable).toBe(false);
     rmSync(s.items_path as string, { force: true });
   });
@@ -354,12 +354,12 @@ describe("collect spill routing (DW-1.3)", () => {
 
   test("huge all-null items (nothing_expandable) crossing the threshold still spills items while nothing_expandable/count stay inline", async () => {
     const port = await fresh();
-    port.cannedCollect = { items: new Array(2000).fill(null), nothingExpandable: true };
+    port.cannedCollect = { items: new Array(4000).fill(null), nothingExpandable: true };
     const r = await collect.handler(collectArgs);
     const s = structured(r);
     expect(s.written).toBe(true);
     expect(s.nothing_expandable).toBe(true);
-    expect(s.count).toBe(2000);
+    expect(s.count).toBe(4000);
     expect(s.items).toBeUndefined();
     if (s.written) rmSync(s.items_path as string, { force: true });
   });
@@ -387,7 +387,7 @@ describe("extract inlined regression (DW-1.4)", () => {
 
   test("test_DW_1_4_extract_no_inlined_above_threshold: large result returns path, inlined absent", async () => {
     const port = await fresh();
-    port.cannedExtract = Array.from({ length: 200 }, (_, i) => ({ name: `item-${i}`, value: "x".repeat(30) }));
+    port.cannedExtract = Array.from({ length: 400 }, (_, i) => ({ name: `item-${i}`, value: "x".repeat(30) }));
     const r = await extract.handler({ selector: ".item", pierce: false });
     expect(r.isError).toBeUndefined();
     const s = structured(r);
@@ -590,11 +590,12 @@ describe("read tools route large payloads through writePayload (DW-3.6)", () => 
   test("extract routes large result through writePayload", async () => {
     const port = await fresh();
     // Generate enough items to exceed threshold
-    port.cannedExtract = Array.from({ length: 200 }, (_, i) => ({ name: `item-${i}`, value: "x".repeat(30) }));
+    port.cannedExtract = Array.from({ length: 400 }, (_, i) => ({ name: `item-${i}`, value: "x".repeat(30) }));
     const r = await extract.handler({ selector: ".item", pierce: false });
     expect(r.isError).toBeUndefined();
     const s = structured(r);
-    expect(s.count).toBe(200);
+    expect(s.count).toBe(400);
+    expect(s.written).toBe(true);
     if (s.written) {
       rmSync(s.path as string, { force: true });
     }

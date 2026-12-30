@@ -11,6 +11,7 @@
  * The write function is injectable (defaults to node:fs/promises writeFile) so the
  * "write fails" dirty test can inject a rejecting promise without touching disk.
  */
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +20,7 @@ import { join } from "node:path";
  * Canonical threshold constant — its single home. All phases import it from here.
  * Data at or above this size goes to /tmp; below stays inline.
  */
-export const PAYLOAD_THRESHOLD_BYTES = 4096;
+export const PAYLOAD_THRESHOLD_BYTES = 16384;
 
 export type WrittenPayload = {
   /** Absolute /tmp path when written=true; empty string when written=false. */
@@ -82,8 +83,8 @@ export async function writePayload(
     return { path: "", bytes, inlinedPreview, written: false };
   }
 
-  // At or above threshold (or forced): write to /tmp.
-  const fileName = `browser-mcp-${Date.now()}.${safeExt}`;
+  // At or above threshold (or forced): write to a unique path in /tmp.
+  const fileName = `browser-mcp-${Date.now()}-${randomUUID()}.${safeExt}`;
   const path = join(tmpdir(), fileName);
   // Throws on failure — caller (tool barricade) converts to err().
   await write(path, data);

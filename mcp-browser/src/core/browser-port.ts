@@ -349,11 +349,12 @@ export interface BrowserPort {
   uploadFile(target: Target, filePath: string): Promise<void>;
 
   /**
-   * Arm download capture for the next download and wait up to timeoutMs.
+   * Arm download capture for the next download, optionally click a trigger target
+   * (ref or selector) after arming, and wait up to timeoutMs.
    * Throws download_timeout when no download fires within the timeout.
    * Returns the path to the downloaded file.
    */
-  captureDownload(opts?: { timeoutMs?: number }): Promise<{ path: string }>;
+  captureDownload(opts?: CaptureDownloadOpts): Promise<{ path: string }>;
 
   /**
    * Wait for text to appear or disappear in the page body.
@@ -535,6 +536,13 @@ export type PdfOpts = {
   printBackground?: boolean;
   /** Landscape orientation. */
   landscape?: boolean;
+};
+
+export type CaptureDownloadOpts = {
+  /** Optional trigger element (ref or selector) to click after arming download capture. */
+  target?: Target;
+  /** Milliseconds before a download_timeout err. Default 30000. */
+  timeoutMs?: number;
 };
 
 export type WaitForTextOpts = {

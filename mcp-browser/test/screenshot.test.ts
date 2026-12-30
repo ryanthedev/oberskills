@@ -8,6 +8,7 @@ import { resetSession, setPort } from "../src/core/session.ts";
 import type {
   AxNode,
   BrowserPort,
+  CaptureDownloadOpts,
   CollectOpts,
   CollectResult,
   ConnectionInfo,
@@ -123,7 +124,7 @@ class CapturePort implements BrowserPort {
   async startScreencast(): Promise<void> {}
   async stopScreencast(): Promise<{ path: string }> { return { path: "" }; }
   async uploadFile(_t: Target, _fp: string): Promise<void> {}
-  async captureDownload(_o?: { timeoutMs?: number }): Promise<{ path: string }> { return { path: "" }; }
+  async captureDownload(_o?: CaptureDownloadOpts): Promise<{ path: string }> { return { path: "" }; }
   async waitForText(_o: WaitForTextOpts): Promise<void> {}
 }
 

@@ -733,6 +733,18 @@ export const UploadInputSchema = {
 // --- download tool ---
 
 export const DownloadInputSchema = {
+  ref: z
+    .string()
+    .optional()
+    .describe(
+      "Optional trigger: a stable ref id from the most recent browser_snapshot to click after arming capture. Mutually exclusive with selector.",
+    ),
+  selector: z
+    .string()
+    .optional()
+    .describe(
+      "Optional trigger: a CSS selector to click after arming capture. Mutually exclusive with ref.",
+    ),
   timeout_ms: z
     .number()
     .int()

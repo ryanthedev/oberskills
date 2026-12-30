@@ -6,6 +6,7 @@ import { BrowserError } from "../src/core/errors.ts";
 import type {
   AxNode,
   BrowserPort,
+  CaptureDownloadOpts,
   CollectOpts,
   CollectResult,
   ConnectionInfo,
@@ -447,6 +448,8 @@ export class FakePort implements BrowserPort {
   cannedDownloadPath = "/tmp/fake-download.bin";
   /** When set, captureDownload throws download_timeout. */
   downloadTimeout = false;
+  /** Recorded captureDownload calls. */
+  downloadCalls: (CaptureDownloadOpts | undefined)[] = [];
 
   /** Recorded upload calls: { target, filePath }. */
   uploadCalls: { target: Target; filePath: string }[] = [];
@@ -532,10 +535,18 @@ export class FakePort implements BrowserPort {
     }
   }
 
-  async captureDownload(_opts?: { timeoutMs?: number }): Promise<{ path: string }> {
+  async captureDownload(opts?: CaptureDownloadOpts): Promise<{ path: string }> {
+    this.downloadCalls.push(opts);
+    if (opts?.target) {
+      await this.resolveTarget(opts.target);
+    }
     if (this.downloadTimeout) {
-      const timeout = _opts?.timeoutMs ?? 30000;
-      throw new BrowserError("download_timeout", `no download completed within ${timeout}ms`, "trigger the download action first");
+      const timeout = opts?.timeoutMs ?? 30000;
+      throw new BrowserError(
+        "download_timeout",
+        `no download completed within ${timeout}ms`,
+        "pass ref or selector to browser_download so capture is armed before clicking, or increase timeout_ms",
+      );
     }
     return { path: this.cannedDownloadPath };
   }

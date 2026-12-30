@@ -66,16 +66,45 @@ d("live perf/network (real Chrome)", () => {
     cleanup.push(res.reportPath);
   }, 120_000);
 
-  test("capture network → export_har writes a valid HAR (DW-4.3/4.6)", async () => {
-    // activeNetwork() begins capturing; navigate to generate traffic.
-    await mgr.setRoutes([]); // arms the controller (and capture) without blocking
-    await mgr.navigate("https://example.com");
-    const out = await mgr.exportHar(new FsHarWriter());
-    expect(existsSync(out.path)).toBe(true);
-    cleanup.push(out.path);
-    const har = JSON.parse(readFileSync(out.path, "utf8"));
-    expect(har.log.version).toBe("1.2");
-    expect(Array.isArray(har.log.entries)).toBe(true);
+  test("first navigation after fresh connect → export_har captures document URL without prior setRoutes (DW-4.3/4.6)", async () => {
+    const fresh = new PuppeteerConnectionManager();
+    await fresh.connect({ mode: "launch", executablePath: CHROME, headless: true });
+    try {
+      await fresh.navigate("https://example.com");
+      const out = await fresh.exportHar(new FsHarWriter());
+      expect(existsSync(out.path)).toBe(true);
+      cleanup.push(out.path);
+      expect(out.empty).toBe(false);
+      expect(out.entryCount).toBeGreaterThan(0);
+      const har = JSON.parse(readFileSync(out.path, "utf8")) as {
+        log: { version: string; entries: { request: { url: string } }[] };
+      };
+      expect(har.log.version).toBe("1.2");
+      expect(har.log.entries.length).toBeGreaterThan(0);
+      expect(har.log.entries.some((e) => e.request.url.startsWith("https://example.com"))).toBe(true);
+    } finally {
+      await fresh.disconnect();
+    }
+  }, 120_000);
+
+  test("first navigation via newTab(url) → export_har captures document URL (DW-4.3/4.6)", async () => {
+    const fresh = new PuppeteerConnectionManager();
+    await fresh.connect({ mode: "launch", executablePath: CHROME, headless: true });
+    try {
+      await fresh.newTab("https://example.com");
+      const out = await fresh.exportHar(new FsHarWriter());
+      expect(existsSync(out.path)).toBe(true);
+      cleanup.push(out.path);
+      expect(out.empty).toBe(false);
+      expect(out.entryCount).toBeGreaterThan(0);
+      const har = JSON.parse(readFileSync(out.path, "utf8")) as {
+        log: { version: string; entries: { request: { url: string } }[] };
+      };
+      expect(har.log.version).toBe("1.2");
+      expect(har.log.entries.some((e) => e.request.url.startsWith("https://example.com"))).toBe(true);
+    } finally {
+      await fresh.disconnect();
+    }
   }, 120_000);
 
   test("route blocks a request and stubs a response (DW-4.4)", async () => {
