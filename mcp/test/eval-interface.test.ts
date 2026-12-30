@@ -5,13 +5,15 @@ import { basename, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { unzipSync } from "fflate";
 import { createServer } from "../src/register.ts";
 import * as agent from "../src/lib/agent.ts";
 
 const clientForTest = () => new Client({ name: "fixture", version: "1" });
 
-test("opt-in launcher initializes over stdio with all seven tools", async () => {
+test("opt-in launcher initializes over stdio with all seven tools and packages web-research", async () => {
   const client = clientForTest();
+  const output_dir = mkdtempSync(join(tmpdir(), "stdio-package-"));
   try {
     await client.connect(new StdioClientTransport({
       command: "bash", args: [new URL("../../scripts/start-skill-eval-mcp.sh", import.meta.url).pathname],
@@ -20,8 +22,21 @@ test("opt-in launcher initializes over stdio with all seven tools", async () => 
       "aggregate_benchmark", "compare_outputs", "grade_run", "optimize_description",
       "run_eval", "test_triggers", "validate_skill",
     ]);
+    const skill_path = join(import.meta.dir, "../../skills/web-research");
+    const result = await client.callTool({
+      name: "validate_skill", arguments: { skill_path, package: true, output_dir },
+    });
+    const packaged_path = join(output_dir, "web-research.skill");
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ valid: true, errors: [], warnings: [], packaged_path });
+    const files = unzipSync(readFileSync(packaged_path));
+    expect(Object.keys(files).sort()).toEqual(["web-research/SKILL.md", "web-research/references/evidence.md"]);
+    for (const [name, bytes] of Object.entries(files)) {
+      expect(Buffer.from(bytes)).toEqual(readFileSync(join(import.meta.dir, "../../skills", name)));
+    }
   } finally {
     await client.close();
+    rmSync(output_dir, { recursive: true, force: true });
   }
 }, 15000);
 

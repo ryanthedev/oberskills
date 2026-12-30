@@ -24,7 +24,8 @@ oberskills:skill-craft workflow; usable on any skill directory.
 
 Tools and when to use them:
 - validate_skill: lint a skill dir against the agentskills.io spec + house rules; optionally
-  package a .skill zip. Run before any testing and before shipping.
+  package a .skill zip. Validate an existing skill before testing it and before shipping.
+  For a pre-build baseline, start with run_eval without mounting a skill.
 - test_triggers: measure whether a skill description triggers on the right queries (and stays
   quiet on near-misses) by spawning real isolated Claude sessions. Run after validate_skill.
 - optimize_description: iterative description tuning with a 60/40 train/holdout split, ONE
