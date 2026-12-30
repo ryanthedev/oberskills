@@ -57,6 +57,10 @@ The CLI, MCP packaging handler and dogfood tests share `validateSkill`.
 bun test skills/write/scripts
 ```
 
+Run `bash scripts/verify-release.sh` from the checkout to run both suites
+and the standalone validator on all five shipped directories. The dogfood
+tests enforce the inventory, bundled Markdown paths and zero warnings.
+
 The prose tests check documented thresholds and phrase lists against the
 lint data. For browser changes also run the browser package's typecheck
 and tests. Keep its dependencies separate from evaluation.
