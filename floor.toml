@@ -1,0 +1,7 @@
+# How Floor builds and checks this repository.
+auto_push = true
+
+[oracle]
+verify = "(cd mcp && bun install --frozen-lockfile && bun run typecheck && bun test --timeout 60000) && (cd mcp-browser && bun install --frozen-lockfile && bun run typecheck && bun test --timeout 60000) && bun test skills/write/scripts"
+timeout_ms = 600000
+tier = "T0"
